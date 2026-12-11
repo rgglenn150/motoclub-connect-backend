@@ -1,2 +1,4 @@
 node_modules
 .env
+# Spec 011 data-fix backups (hold member data)
+migrate-stats-backup-*.json

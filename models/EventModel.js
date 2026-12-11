@@ -82,6 +82,13 @@ const eventSchema = new Schema(
       type: Number,
       default: null,
     },
+    // Rides only, optional (spec 011 D3). Validated in utils/eventDistance.js.
+    distanceKm: {
+      type: Number,
+      min: 0,
+      max: 10000,
+      default: undefined,
+    },
     joinPolicy: {
       type: String,
       enum: ['instant'],
@@ -110,5 +117,8 @@ eventSchema.index({
 
 // Compound index for global event feed queries
 eventSchema.index({ scope: 1, startTime: 1 });
+
+// Me-page stats: a rider's ride events (spec 011, research R2)
+eventSchema.index({ attendees: 1, eventType: 1 });
 
 export default mongoose.model('Event', eventSchema);

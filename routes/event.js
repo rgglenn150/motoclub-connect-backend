@@ -11,6 +11,7 @@ import {
   leaveEvent,
   deleteEvent,
   uploadEventImage,
+  updateEventDistance,
 } from '../controllers/eventController.js';
 import authMiddleware from '../middlewares/authMiddleware.js';
 
@@ -41,5 +42,7 @@ router.get('/:eventId', authMiddleware, getEventById);
 router.post('/:eventId/join', authMiddleware, joinEvent);
 router.post('/:eventId/leave', authMiddleware, leaveEvent);
 router.delete('/:eventId', authMiddleware, deleteEvent);
+// Spec 011: the only editable part of an event, a ride's distance
+router.patch('/:eventId/distance', authMiddleware, updateEventDistance);
 
 export default router;
