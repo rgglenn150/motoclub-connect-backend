@@ -187,6 +187,10 @@ clubSchema.index({
 
 // Deleting a club removes its memberships, so nobody keeps counting a club
 // that is gone (spec 011 FR-002, research R4).
+// Covers Mongoose findOneAndDelete / findByIdAndDelete and doc.deleteOne()
+// only. There is no club-delete route yet, and deletes made directly in the
+// database skip these hooks; countClubs (utils/userStats.js) ignores
+// memberships of missing clubs either way.
 async function removeClubMemberships(clubId) {
   if (!clubId) return;
   await mongoose.model('Member').deleteMany({ club: clubId });
