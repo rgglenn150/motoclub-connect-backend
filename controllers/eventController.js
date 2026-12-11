@@ -6,6 +6,9 @@ import { validationResult } from 'express-validator';
 import cloudinary from '../utils/cloudinary.js';
 import sharp from 'sharp';
 import { parseEventFilter, eventTimeFilter } from '../utils/eventTimeFilter.js';
+import { parseDistanceKm, DISTANCE_MESSAGE } from '../utils/eventDistance.js';
+
+const NOT_A_RIDE_MESSAGE = 'Only ride events can have a distance';
 
 function getUserDisplayName(user) {
   if (!user) return 'Unknown User';
@@ -37,6 +40,7 @@ export async function createEvent(req, res) {
     isPrivate,
     scope,
     maxAttendees,
+    distanceKm,
   } = req.body;
   console.log('Creating event with data:', req.body);
   try {
@@ -68,6 +72,15 @@ export async function createEvent(req, res) {
       normalizedMax = n;
     }
 
+    // Optional ride distance (spec 011 FR-007)
+    const distance = parseDistanceKm(distanceKm);
+    if (!distance.ok) {
+      return res.status(400).json({ message: distance.message });
+    }
+    if (distance.value !== null && eventType !== 'ride') {
+      return res.status(400).json({ message: NOT_A_RIDE_MESSAGE });
+    }
+
     const eventDoc = {
       name,
       description,
@@ -80,6 +93,7 @@ export async function createEvent(req, res) {
       scope: eventScope,
       ...(imageUrl && { imageUrl }),
       ...(imagePublicId && { imagePublicId }),
+      ...(distance.value !== null && { distanceKm: distance.value }),
     };
 
     if (eventScope === 'global') {
@@ -90,6 +104,9 @@ export async function createEvent(req, res) {
       // ignore club for global events
     } else {
       eventDoc.club = club;
+      // The creator attends their own club event too (spec 011 FR-004).
+      eventDoc.attendees = [req.user._id];
+      eventDoc.attendeeCount = 1;
       if (isPrivate !== undefined) eventDoc.isPrivate = isPrivate;
       if (normalizedMax !== null) eventDoc.maxAttendees = normalizedMax;
     }
@@ -271,6 +288,18 @@ export async function getEventById(req, res) {
     obj.joinPolicy = event.joinPolicy || 'instant';
     obj.isJoined = isJoined;
     obj.isCreator = !!isCreator;
+    // Spec 011: whether the viewer may join this club event. Always false for
+    // global events.
+    // populated() keeps the id even when the club doc is gone.
+    const clubId = event.populated('club') ?? event.club?._id ?? event.club;
+    obj.isClubMember =
+      obj.scope === 'club' && clubId
+        ? !!(await Member.exists({ club: clubId, user: userId }))
+        : false;
+    obj.distanceKm = event.distanceKm ?? null;
+    obj.canEditDistance =
+      event.eventType === 'ride' &&
+      (await distanceEditDenial(event, clubId, userId)) === null;
 
     res.status(200).json(obj);
   } catch (err) {
@@ -387,10 +416,15 @@ export async function joinEvent(req, res) {
       return res.status(404).json({ message: 'Event not found' });
     }
 
+    // Members (any role) of the club can join its events (spec 011 FR-014).
+    // Platform admin gets no shortcut (constitution VI).
     if (event.scope !== 'global') {
-      return res
-        .status(400)
-        .json({ message: 'Club events use club membership, not join' });
+      const isMember = await Member.exists({ club: event.club, user: userId });
+      if (!isMember) {
+        return res
+          .status(403)
+          .json({ message: 'Only members of this club can join its events' });
+      }
     }
 
     if (event.startTime && new Date(event.startTime) < new Date()) {
@@ -547,6 +581,64 @@ export async function deleteEvent(req, res) {
   } catch (err) {
     console.error('Error deleting event:', err.message);
     return res.status(500).json({ message: 'Server Error', error: err.message });
+  }
+}
+
+/**
+ * Why the user may not change this ride's distance, or null when they may
+ * (spec 011 FR-009, research R8): an admin of the event's club for a club
+ * event, the creator for a global one. Platform admin gets no shortcut.
+ */
+async function distanceEditDenial(event, clubId, userId) {
+  if (event.scope === 'global') {
+    const creatorId = event.createdBy?._id ?? event.createdBy;
+    return creatorId && creatorId.equals(userId)
+      ? null
+      : "Only the event creator can change this ride's distance";
+  }
+  const isAdmin = clubId && (await Member.exists({ club: clubId, user: userId, roles: 'admin' }));
+  return isAdmin ? null : "Only club admins can change this ride's distance";
+}
+
+/**
+ * PATCH /api/event/:eventId/distance  { distanceKm: number | null }
+ * The only part of an event that can be edited (spec 011 D4).
+ */
+export async function updateEventDistance(req, res) {
+  try {
+    const { eventId } = req.params;
+    if (!eventId.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({ message: 'Invalid event ID format' });
+    }
+    if (!req.body || !Object.prototype.hasOwnProperty.call(req.body, 'distanceKm')) {
+      return res.status(400).json({ message: DISTANCE_MESSAGE });
+    }
+    const distance = parseDistanceKm(req.body.distanceKm);
+    if (!distance.ok) {
+      return res.status(400).json({ message: distance.message });
+    }
+
+    const event = await Event.findById(eventId);
+    if (!event) {
+      return res.status(404).json({ message: 'Event not found' });
+    }
+    if (event.eventType !== 'ride') {
+      return res.status(400).json({ message: NOT_A_RIDE_MESSAGE });
+    }
+    const denial = await distanceEditDenial(event, event.club, req.user._id);
+    if (denial) {
+      return res.status(403).json({ message: denial });
+    }
+
+    const update =
+      distance.value === null
+        ? { $unset: { distanceKm: '' } }
+        : { $set: { distanceKm: distance.value } };
+    await Event.updateOne({ _id: event._id }, update);
+    return res.status(200).json({ _id: event._id, distanceKm: distance.value });
+  } catch (err) {
+    console.error('Error updating event distance:', err.message);
+    return res.status(500).json({ message: 'Server Error' });
   }
 }
 

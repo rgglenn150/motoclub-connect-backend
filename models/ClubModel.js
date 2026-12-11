@@ -185,4 +185,17 @@ clubSchema.index({
 // The geoPoint field is used for all geospatial queries and is properly indexed.
 // The legacy geolocation field is kept only for backward compatibility.
 
+// Deleting a club removes its memberships, so nobody keeps counting a club
+// that is gone (spec 011 FR-002, research R4).
+async function removeClubMemberships(clubId) {
+  if (!clubId) return;
+  await mongoose.model('Member').deleteMany({ club: clubId });
+}
+clubSchema.post('findOneAndDelete', async function (doc) {
+  if (doc) await removeClubMemberships(doc._id);
+});
+clubSchema.post('deleteOne', { document: true, query: false }, async function () {
+  await removeClubMemberships(this._id);
+});
+
 export default mongoose.model('Club', clubSchema);
