@@ -482,7 +482,8 @@ async function getAllClubs(req, res) {
 
 /**
  * GET /api/club/my - Get clubs the authenticated user is a member of
- * Supports the same pagination, search, and sort params as getAllClubs
+ * Supports the same pagination, search, and sort params as getAllClubs,
+ * plus `role=admin` for only the clubs they administer (spec 012)
  */
 async function getMyClubs(req, res) {
   try {
@@ -492,14 +493,18 @@ async function getMyClubs(req, res) {
       limit = 15,
       search = '',
       sort = 'members',
+      role,
     } = req.query;
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 15));
     const skip = (pageNum - 1) * limitNum;
 
-    // Find all club IDs where user is a member
-    const memberships = await Member.find({ user: userId }).select('club');
+    // Find all club IDs where user is a member; `role=admin` keeps only the
+    // clubs they administer (spec 012 research R3). Other values are ignored.
+    const membershipQuery = { user: userId };
+    if (role === 'admin') membershipQuery.roles = 'admin';
+    const memberships = await Member.find(membershipQuery).select('club');
     const clubIds = memberships.map((m) => m.club);
 
     // Build search filter scoped to user's clubs
