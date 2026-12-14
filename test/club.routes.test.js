@@ -1,7 +1,12 @@
+import { expect } from 'chai';
 import request from 'supertest';
+import jwt from 'jsonwebtoken';
 import { app, mongoose, server } from '../server.js';
 import { ensureConnection } from './setup.js';
 import dotenv from 'dotenv';
+import User from '../models/UserModel.js';
+import Club from '../models/ClubModel.js';
+import Member from '../models/MemberModel.js';
 
 dotenv.config();
 
@@ -88,5 +93,67 @@ describe('Club routes', () => {
     if (![200, 201].includes(res.status)) {
       console.error('Join club response:', res.status, res.body);
     }
+  });
+});
+
+// Spec 012 research R3: GET /api/club/my?role=admin lists only the clubs the
+// caller administers, so the Events tab offers club events only there.
+describe('GET /api/club/my?role=admin (spec 012)', () => {
+  const tag = new mongoose.Types.ObjectId().toString().slice(-8);
+  const clubIds = [];
+  let user;
+  let token;
+
+  const myClubs = (query = '') =>
+    request(app).get(`/api/club/my${query}`).set('Authorization', `Bearer ${token}`);
+
+  before(async () => {
+    await ensureConnection();
+    user = await User.create({
+      email: `mine-${tag}@admin012.test`,
+      username: `mine-${tag}`,
+      password: 'x',
+    });
+    token = jwt.sign({ _id: user._id.toString() }, process.env.JWT_SECRET);
+    for (const [name, roles] of [
+      ['admin1', ['member', 'admin']],
+      ['admin2', ['member', 'admin']],
+      ['member1', ['member']],
+    ]) {
+      const club = await Club.create({
+        clubName: `${name}-${tag}`,
+        description: 'spec 012',
+        createdBy: user._id,
+        geolocation: { latitude: 10.72, longitude: 122.56 },
+      });
+      clubIds.push(club._id);
+      await Member.create({ user: user._id, club: club._id, roles });
+    }
+  });
+
+  after(async () => {
+    await Member.deleteMany({ club: { $in: clubIds } });
+    await Club.deleteMany({ _id: { $in: clubIds } });
+    await User.deleteMany({ _id: user._id });
+  });
+
+  it('returns and counts only the clubs where the caller is an admin', async () => {
+    const res = await myClubs('?role=admin');
+    expect(res.status).to.equal(200);
+    expect(res.body.total).to.equal(2);
+    expect(res.body.clubs.map((c) => c.clubName).sort())
+      .to.deep.equal([`admin1-${tag}`, `admin2-${tag}`]);
+  });
+
+  it('returns every club without a role, as today', async () => {
+    const res = await myClubs();
+    expect(res.status).to.equal(200);
+    expect(res.body.total).to.equal(3);
+  });
+
+  it('ignores any other role value', async () => {
+    const res = await myClubs('?role=member');
+    expect(res.status).to.equal(200);
+    expect(res.body.total).to.equal(3);
   });
 });

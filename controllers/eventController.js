@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import Event from '../models/EventModel.js';
+import Club from '../models/ClubModel.js';
 import Member from '../models/MemberModel.js';
 import Notification from '../models/NotificationModel.js';
 import { validationResult } from 'express-validator';
@@ -44,6 +45,21 @@ export async function createEvent(req, res) {
   } = req.body;
   console.log('Creating event with data:', req.body);
   try {
+    // Spec 012 FR-001/FR-002: a club event needs an existing club, and only
+    // an admin of that club may create it. Checked before anything else so a
+    // refusal saves nothing (research R2).
+    if (scope !== 'global') {
+      if (typeof club !== 'string' || !/^[0-9a-fA-F]{24}$/.test(club)) {
+        return res.status(400).json({ message: 'A club event needs a valid club' });
+      }
+      if (!(await Club.exists({ _id: club }))) {
+        return res.status(404).json({ message: 'Club not found' });
+      }
+      if (!(await isAdminOfClub(club, req.user._id))) {
+        return res.status(403).json({ message: 'Only club admins can create club events' });
+      }
+    }
+
     // Build geolocation object if provided
     const geolocationData = {};
     if (geolocation) {
@@ -299,7 +315,9 @@ export async function getEventById(req, res) {
     obj.distanceKm = event.distanceKm ?? null;
     obj.canEditDistance =
       event.eventType === 'ride' &&
-      (await distanceEditDenial(event, clubId, userId)) === null;
+      (await eventManageDenial(event, userId, 'distance')) === null;
+    // Spec 012 R5: the same rule as DELETE /api/event/:eventId
+    obj.canDelete = (await eventManageDenial(event, userId, 'delete')) === null;
 
     res.status(200).json(obj);
   } catch (err) {
@@ -560,10 +578,11 @@ export async function deleteEvent(req, res) {
       return res.status(404).json({ message: 'Event not found' });
     }
 
-    if (!event.createdBy.equals(userId)) {
-      return res
-        .status(403)
-        .json({ message: 'Only the event creator can delete this event' });
+    // Spec 012 D2: club events by an admin of their club, global events by
+    // their creator.
+    const denial = await eventManageDenial(event, userId, 'delete');
+    if (denial) {
+      return res.status(403).json({ message: denial });
     }
 
     // Best effort delete of any associated cloudinary image
@@ -584,20 +603,42 @@ export async function deleteEvent(req, res) {
   }
 }
 
+/** Whether the user is an admin of that club. Platform role is never read (constitution VI). */
+async function isAdminOfClub(clubId, userId) {
+  if (!clubId || !userId) return false;
+  return !!(await Member.exists({ club: clubId, user: userId, roles: 'admin' }));
+}
+
+const MANAGE_DENIAL = {
+  delete: {
+    club: 'Only club admins can delete club events',
+    global: 'Only the event creator can delete this event',
+  },
+  picture: {
+    club: "Only club admins can change this event's picture",
+    global: "Only the event creator can change this event's picture",
+  },
+  distance: {
+    club: "Only club admins can change this ride's distance",
+    global: "Only the event creator can change this ride's distance",
+  },
+};
+
 /**
- * Why the user may not change this ride's distance, or null when they may
- * (spec 011 FR-009, research R8): an admin of the event's club for a club
- * event, the creator for a global one. Platform admin gets no shortcut.
+ * Why the user may not delete, change the picture of, or change the distance
+ * of this event, or null when they may (spec 012 R1, spec 011 FR-009): an
+ * admin of the event's club for a club event, the creator for a global one.
+ * Works with `club` and `createdBy` populated or not.
  */
-async function distanceEditDenial(event, clubId, userId) {
+async function eventManageDenial(event, userId, action) {
+  const messages = MANAGE_DENIAL[action];
   if (event.scope === 'global') {
     const creatorId = event.createdBy?._id ?? event.createdBy;
-    return creatorId && creatorId.equals(userId)
-      ? null
-      : "Only the event creator can change this ride's distance";
+    return creatorId && creatorId.equals(userId) ? null : messages.global;
   }
-  const isAdmin = clubId && (await Member.exists({ club: clubId, user: userId, roles: 'admin' }));
-  return isAdmin ? null : "Only club admins can change this ride's distance";
+  // populated() keeps the id even when the club doc is gone.
+  const clubId = event.populated('club') ?? event.club?._id ?? event.club;
+  return (await isAdminOfClub(clubId, userId)) ? null : messages.club;
 }
 
 /**
@@ -625,7 +666,7 @@ export async function updateEventDistance(req, res) {
     if (event.eventType !== 'ride') {
       return res.status(400).json({ message: NOT_A_RIDE_MESSAGE });
     }
-    const denial = await distanceEditDenial(event, event.club, req.user._id);
+    const denial = await eventManageDenial(event, req.user._id, 'distance');
     if (denial) {
       return res.status(403).json({ message: denial });
     }
@@ -664,6 +705,13 @@ export async function uploadEventImage(req, res) {
     const event = await Event.findById(eventId);
     if (!event) {
       return res.status(404).json({ message: 'Event not found' });
+    }
+
+    // Spec 012 D3: checked before the image is processed or the old one
+    // removed, so a refusal changes nothing (research R6).
+    const denial = await eventManageDenial(event, req.user._id, 'picture');
+    if (denial) {
+      return res.status(403).json({ message: denial });
     }
 
     // Process image with sharp - limit to 1024x768, 85% quality JPEG
