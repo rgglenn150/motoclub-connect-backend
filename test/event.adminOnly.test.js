@@ -139,6 +139,16 @@ describe('Club events are managed by club admins only (spec 012)', () => {
       expect(res.body.message).to.equal('A club event needs a valid club');
     });
 
+    it('refuses a club given as anything but a string', async () => {
+      const before = await eventCount();
+      for (const club of [[String(clubs.a._id)], { $ne: null }, 123]) {
+        const res = await as('alice').post('/api/event/create', clubEventBody(clubs.a._id, { club }));
+        expect(res.status, JSON.stringify(club)).to.equal(400);
+        expect(res.body.message).to.equal('A club event needs a valid club');
+      }
+      expect(await eventCount()).to.equal(before);
+    });
+
     it('refuses a club event for a club that does not exist', async () => {
       const before = await eventCount();
       const res = await as('alice').post(

@@ -49,7 +49,7 @@ export async function createEvent(req, res) {
     // an admin of that club may create it. Checked before anything else so a
     // refusal saves nothing (research R2).
     if (scope !== 'global') {
-      if (!club || !/^[0-9a-fA-F]{24}$/.test(String(club))) {
+      if (typeof club !== 'string' || !/^[0-9a-fA-F]{24}$/.test(club)) {
         return res.status(400).json({ message: 'A club event needs a valid club' });
       }
       if (!(await Club.exists({ _id: club }))) {
