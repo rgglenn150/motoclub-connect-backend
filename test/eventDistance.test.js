@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { app } from '../server.js';
 import { ensureConnection } from './setup.js';
 import User from '../models/UserModel.js';
+import Club from '../models/ClubModel.js';
 import Member from '../models/MemberModel.js';
 import Event from '../models/EventModel.js';
 import { parseDistanceKm } from '../utils/eventDistance.js';
@@ -92,6 +93,14 @@ describe('Ride distance routes (spec 011)', () => {
         process.env.JWT_SECRET
       );
     }
+    // Spec 012: club events need an existing club.
+    await Club.create({
+      _id: clubId,
+      clubName: `club-${tag}`,
+      description: 'spec 011',
+      createdBy: users.admin._id,
+      geolocation: { latitude: 10.72, longitude: 122.56 },
+    });
     await Member.create([
       { user: users.admin._id, club: clubId, roles: ['member', 'admin'] },
       { user: users.member._id, club: clubId, roles: ['member'] },
@@ -102,6 +111,7 @@ describe('Ride distance routes (spec 011)', () => {
     const ids = Object.values(users).map((u) => u._id);
     await Event.deleteMany({ $or: [{ _id: { $in: created } }, { createdBy: { $in: ids } }] });
     await Member.deleteMany({ club: clubId });
+    await Club.deleteMany({ _id: clubId });
     await User.deleteMany({ _id: { $in: ids } });
   });
 
