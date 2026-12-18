@@ -278,12 +278,14 @@ export async function createAnnouncementPostedNotifications(announcement, club, 
  * Spec 017: tell an announcement's author about a comment by someone else.
  * @param {Object} announcement - the announcement (createdBy populated or an id)
  * @param {Object} commenter - the commenting user ({ _id, username, ... })
- * @returns the notification, or null when the author commented or is gone
+ * @returns the notification, or null when the author commented, is gone or left the club
  */
 export async function createAnnouncementCommentNotification(announcement, commenter) {
   const author = announcement.createdBy;
   const authorId = author && author._id !== undefined ? author._id : author;
   if (!authorId || String(authorId) === String(commenter._id)) return null;
+  // An author who has left the club no longer sees its announcements (spec 017 FR-001).
+  if (!(await Member.exists({ club: announcement.club, user: authorId }))) return null;
 
   return Notification.createNotification({
     type: 'announcement_comment',

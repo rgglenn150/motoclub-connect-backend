@@ -437,6 +437,17 @@ describe('Club announcements (spec 017)', () => {
       expect(await notifications('bob', 'announcement_comment')).to.have.length(0);
     });
 
+    it('does not notify an author who has left the club (FR-001 edge case)', async () => {
+      const id = (await post('alice', { title: 'Members only' })).body.announcement._id;
+      const membership = await Member.findOneAndDelete({ user: users.alice._id, club: clubs.a._id }).lean();
+      try {
+        expect((await comment(id, 'bob', 'still here')).status).to.equal(201);
+        expect(await notifications('alice', 'announcement_comment')).to.have.length(0);
+      } finally {
+        await Member.create({ user: membership.user, club: membership.club, roles: membership.roles });
+      }
+    });
+
     it('does not notify on edit, pin or delete (FR-010)', async () => {
       const a = await seed();
       await as('alice').put(`${BASE}/${a._id}`, { title: 'changed' });
