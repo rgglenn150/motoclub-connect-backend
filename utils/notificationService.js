@@ -16,7 +16,15 @@ const messageTemplates = {
     `${formatPeso(amount)} from ${collectionName} was remitted to you.`,
   remittance_voided: (amount, collectionName) =>
     `The ${formatPeso(amount)} remittance to you from ${collectionName} was voided.`,
+  announcement_posted: (clubName, title) => `${clubName}: ${shortTitle(title)}`,
+  announcement_comment: (commenterName, title) => `${commenterName} commented on ${shortTitle(title)}`,
 };
+
+// Announcement titles are cut to 80 characters in notifications (spec 017 contract).
+const NOTIFICATION_TITLE_MAX = 80;
+function shortTitle(title) {
+  return title.length > NOTIFICATION_TITLE_MAX ? `${title.slice(0, NOTIFICATION_TITLE_MAX - 1)}…` : title;
+}
 
 /**
  * Helper function to get user display name
@@ -240,6 +248,51 @@ export function createRemittanceRecordedNotification(remittance, collection, sen
 
 export function createRemittanceVoidedNotification(remittance, collection, senderId) {
   return createRemittanceNotification('remittance_voided', remittance, collection, senderId);
+}
+
+/**
+ * Spec 017: tell every member of the club except the poster about a new
+ * announcement. One insertMany, so posting stays quick in a large club (R7).
+ * @param {Object} announcement - the saved announcement
+ * @param {Object} club - { _id, clubName }
+ * @param {String} posterId - the admin who posted it
+ */
+export async function createAnnouncementPostedNotifications(announcement, club, posterId) {
+  const recipients = await Member.find({ club: club._id, user: { $ne: posterId } }).distinct('user');
+  if (recipients.length === 0) return [];
+
+  const message = messageTemplates.announcement_posted(club.clubName, announcement.title);
+  return Notification.insertMany(
+    recipients.map((recipient) => ({
+      type: 'announcement_posted',
+      recipient,
+      sender: posterId,
+      club: club._id,
+      message,
+      data: { announcementId: String(announcement._id) },
+    }))
+  );
+}
+
+/**
+ * Spec 017: tell an announcement's author about a comment by someone else.
+ * @param {Object} announcement - the announcement (createdBy populated or an id)
+ * @param {Object} commenter - the commenting user ({ _id, username, ... })
+ * @returns the notification, or null when the author commented or is gone
+ */
+export async function createAnnouncementCommentNotification(announcement, commenter) {
+  const author = announcement.createdBy;
+  const authorId = author && author._id !== undefined ? author._id : author;
+  if (!authorId || String(authorId) === String(commenter._id)) return null;
+
+  return Notification.createNotification({
+    type: 'announcement_comment',
+    recipient: authorId,
+    sender: commenter._id,
+    club: announcement.club,
+    message: messageTemplates.announcement_comment(getUserDisplayName(commenter), announcement.title),
+    data: { announcementId: String(announcement._id) },
+  });
 }
 
 /**
