@@ -11,6 +11,7 @@ import officialMemberRouter from './routes/official-member.js';
 import paymentRoutes from './routes/payment.js';
 import collectionRoutes from './routes/collection.js';
 import remittanceRoutes from './routes/remittance.js';
+import announcementRoutes from './routes/announcement.js';
 import shareRoutes from './routes/share.js';
 import cors from 'cors';
 
@@ -113,6 +114,7 @@ app.use('/api/official-member', officialMemberRouter);
 app.use('/api/payment', paymentRoutes);
 app.use('/api/collection', collectionRoutes);
 app.use('/api/remittance', remittanceRoutes);
+app.use('/api/announcement', announcementRoutes);
 // Server-rendered link previews (Open Graph) for social scrapers.
 app.use('/share', shareRoutes);
 app.get('/api/wakeup', (req, res) => {
