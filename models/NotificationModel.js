@@ -19,7 +19,10 @@ const notificationSchema = new Schema(
         'event_join',
         // Spec 009: to a member who received collected funds.
         'remittance_recorded',
-        'remittance_voided'
+        'remittance_voided',
+        // Spec 017: a new club announcement, and a comment on yours.
+        'announcement_posted',
+        'announcement_comment'
       ],
     },
     recipient: {
