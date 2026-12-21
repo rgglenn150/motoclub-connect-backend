@@ -3,6 +3,7 @@ import Member from '../models/MemberModel.js';
 import JoinRequest from '../models/JoinRequest.js';
 import User from '../models/UserModel.js';
 import { validationResult } from 'express-validator';
+import { upcomingEventCounts } from '../utils/upcomingEventCounts.js';
 import cloudinary from '../utils/cloudinary.js';
 import {
   createJoinRequestNotification,
@@ -447,6 +448,7 @@ async function getAllClubs(req, res) {
     pipeline.push({ $limit: limitNum });
 
     const clubs = await Club.aggregate(pipeline);
+    const eventCounts = await upcomingEventCounts(clubs.map((club) => club._id));
 
     const clubsWithId = clubs.map((club) => ({
       _id: club._id,
@@ -460,6 +462,7 @@ async function getAllClubs(req, res) {
       createdBy: club.createdBy,
       createdAt: club.createdAt,
       logoUrl: club.logoUrl,
+      upcomingEventCount: eventCounts.get(String(club._id)) ?? 0,
     }));
 
     const totalPages = Math.ceil(total / limitNum);
@@ -553,6 +556,7 @@ async function getMyClubs(req, res) {
     pipeline.push({ $limit: limitNum });
 
     const clubs = await Club.aggregate(pipeline);
+    const eventCounts = await upcomingEventCounts(clubs.map((club) => club._id));
 
     const clubsWithId = clubs.map((club) => ({
       _id: club._id,
@@ -566,6 +570,7 @@ async function getMyClubs(req, res) {
       createdBy: club.createdBy,
       createdAt: club.createdAt,
       logoUrl: club.logoUrl,
+      upcomingEventCount: eventCounts.get(String(club._id)) ?? 0,
     }));
 
     const totalPages = Math.ceil(total / limitNum);
