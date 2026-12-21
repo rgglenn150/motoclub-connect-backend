@@ -118,6 +118,9 @@ eventSchema.index({
 // Compound index for global event feed queries
 eventSchema.index({ scope: 1, startTime: 1 });
 
+// Club lists' upcoming counts and the club Events tab (spec 021, research R3)
+eventSchema.index({ club: 1, startTime: 1 });
+
 // Me-page stats: a rider's ride events (spec 011, research R2)
 eventSchema.index({ attendees: 1, eventType: 1 });
 
