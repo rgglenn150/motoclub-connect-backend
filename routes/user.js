@@ -14,7 +14,7 @@ import {
   updateUser, // Legacy - deprecated
 } from '../controllers/userController.js';
 import User from '../models/UserModel.js';
-import upload from '../middlewares/upload.js';
+import { profilePhotoUpload } from '../middlewares/upload.js';
 import authMiddleware from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
@@ -53,7 +53,7 @@ router.put('/me/location', authMiddleware, updateUserLocation);
 router.post(
   '/profile-photo',
   authMiddleware,
-  upload.single('profilePhoto'),
+  profilePhotoUpload,
   uploadProfilePhoto
 );
 
