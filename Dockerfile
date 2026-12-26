@@ -14,8 +14,8 @@ RUN apt-get update \
 # We copy ONLY package.json first to cache the install step
 COPY package*.json ./
 
-# Install dependencies from scratch (Clean Install)
-RUN npm install
+# Install exactly what package-lock.json lists; fails if it and package.json disagree
+RUN npm ci
 
 # --- 4. Copy App Source ---
 # This copies your code. 

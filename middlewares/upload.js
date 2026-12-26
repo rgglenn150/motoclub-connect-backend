@@ -1,10 +1,6 @@
 import multer from 'multer';
 import { sendReceiptError } from '../utils/receiptErrors.js';
 
-const storage = multer.memoryStorage();
-
-const upload = multer({ storage: storage });
-
 /**
  * One optional photo in `field`: image-only, 10 MB, with coded size and type
  * errors (spec 008 FR-006). Payment receipts and remittance proofs (spec 009
@@ -39,4 +35,19 @@ export function imageUpload(
   };
 }
 
-export default upload;
+const receiveProfilePhoto = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+}).single('profilePhoto');
+
+/** The rider's profile photo: 5 MB, with a coded size error (spec 022 FR-004). */
+export function profilePhotoUpload(req, res, next) {
+  receiveProfilePhoto(req, res, (err) => {
+    if (err?.code === 'LIMIT_FILE_SIZE')
+      return res.status(413).json({
+        code: 'FILE_TOO_LARGE',
+        message: 'This photo is too large. Please choose one under 5 MB.',
+      });
+    return next(err);
+  });
+}
