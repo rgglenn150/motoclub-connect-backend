@@ -43,7 +43,6 @@ export async function createEvent(req, res) {
     maxAttendees,
     distanceKm,
   } = req.body;
-  console.log('Creating event with data:', req.body);
   try {
     // Spec 012 FR-001/FR-002: a club event needs an existing club, and only
     // an admin of that club may create it. Checked before anything else so a
