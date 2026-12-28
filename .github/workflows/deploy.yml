@@ -5,8 +5,53 @@ on:
     branches:
       - master
 
+# One publish at a time (spec 023, FR-005)
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Made-up values. No real secret belongs in this job.
+      NODE_ENV: test
+      PORT: 4299
+      MONGO_LOCAL_URI_TEST: mongodb://127.0.0.1:27017/moto_test?replicaSet=rs0
+      JWT_SECRET: test-only-secret
+      SHARE_PROXY_SECRET: test-only-share-secret-0123456789abcdef
+      FRONTEND_URL: http://localhost:8100
+      PUBLIC_APP_URL: http://localhost:8100
+      PUBLIC_API_URL: http://localhost:4299
+      CLOUDINARY_CLOUD_NAME: test
+      CLOUDINARY_API_KEY: test
+      CLOUDINARY_API_SECRET: test
+      OPENROUTER_API_KEY: test
+      FACEBOOK_APP_ID: '1000000000001'
+      FACEBOOK_APP_SECRET: test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18 # same as the Dockerfile
+      - name: Start a temporary database
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:8 --replSet rs0
+          for i in $(seq 30); do
+            docker exec mongo mongosh --quiet --eval 'try { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] }) } catch (e) {}; if (!db.hello().isWritablePrimary) quit(1)' && exit 0
+            sleep 1
+          done
+          exit 1
+      - run: npm ci
+      - run: npm run lint
+      - run: node scripts/run-checks.js
+
   deploy:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - name: Deploy to Server via SSH
@@ -17,24 +62,15 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
           script: |
-            # 1. Go to the project folder
+            set -e
             cd /home/pspipes/motoclub-connect-backend
-            
-            # 2. Pull the latest code
-            git pull origin master
-            
-            # 3. Rebuild the Image (Clean Build)
-            docker build -t moto-backend .
-            
-            # 4. Stop and Remove the old container (ignore errors if it doesn't exist)
-            docker stop moto-backend || true
-            docker rm moto-backend || true
-            
-            # 5. Run the new container
-            docker run -d \
-              --name moto-backend \
-              --restart always \
-              --network my-network \
-              -p 127.0.0.1:3001:4201 \
-              --env-file .env \
-              moto-backend 
+
+            # Publish exactly the version that was checked, never a newer one
+            git fetch origin master
+            git merge --ff-only ${{ github.sha }}
+            if [ "$(git rev-parse HEAD)" != "${{ github.sha }}" ]; then
+              echo "NOT PUBLISHED: the server already has a different version checked out."
+              exit 1
+            fi
+
+            bash scripts/deploy.sh

@@ -1,14 +1,13 @@
 import { expect } from 'chai';
 import request from 'supertest';
-import sinon from 'sinon';
-import axios from 'axios';
+import { profileCalls, stubFacebook } from './facebookStub.js';
 import { app } from '../server.js';
 
 describe('Facebook Username Generation Fix', function () {
   let axiosStub;
 
   beforeEach(function () {
-    axiosStub = sinon.stub(axios, 'get');
+    axiosStub = stubFacebook();
   });
 
   afterEach(function () {
@@ -41,10 +40,10 @@ describe('Facebook Username Generation Fix', function () {
       });
 
     // Should get either success or user creation attempt
-    expect(axiosStub.calledOnce).to.be.true;
+    expect(profileCalls(axiosStub)).to.have.lengthOf(1);
 
     // Verify the Facebook Graph API was called correctly
-    const apiUrl = axiosStub.firstCall.args[0];
+    const apiUrl = profileCalls(axiosStub)[0].args[0];
     expect(apiUrl).to.include('graph.facebook.com/me');
     expect(apiUrl).to.include('access_token=test_token_for_username');
     expect(apiUrl).to.include(
@@ -78,6 +77,6 @@ describe('Facebook Username Generation Fix', function () {
         accessToken: 'test_token_special_chars',
       });
 
-    expect(axiosStub.calledOnce).to.be.true;
+    expect(profileCalls(axiosStub)).to.have.lengthOf(1);
   });
 });

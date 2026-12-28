@@ -91,7 +91,9 @@ console.log('CORS allowed origins:', allowedOrigins.join(', '));
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 app.use((req, res, next) => {
-  console.log(req.path, req.method);
+  // The address being checked is in the path; keep it out of the logs.
+  const path = req.path.replace(/(\/check-email\/).+/i, '$1[hidden]');
+  console.log(path, req.method);
   next();
 });
 

@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import request from 'supertest';
-import sinon from 'sinon';
-import axios from 'axios';
+import { stubFacebook } from './facebookStub.js';
 import dotenv from 'dotenv';
 import { app, mongoose } from '../server.js';
 import User from '../models/UserModel.js';
@@ -24,7 +23,7 @@ describe('Facebook Authentication', function () {
     User.deleteMany({})
       .then(() => {
         // Create stub for Facebook API calls
-        axiosStub = sinon.stub(axios, 'get');
+        axiosStub = stubFacebook();
         done();
       })
       .catch(done);
