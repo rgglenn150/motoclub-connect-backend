@@ -13,6 +13,7 @@ import collectionRoutes from './routes/collection.js';
 import remittanceRoutes from './routes/remittance.js';
 import announcementRoutes from './routes/announcement.js';
 import shareRoutes from './routes/share.js';
+import { mountShop } from './shop/mount.js';
 import cors from 'cors';
 
 dotenv.config();
@@ -96,6 +97,9 @@ app.use((req, res, next) => {
   console.log(path, req.method);
   next();
 });
+
+// The 3D print shop: its own folder, database and access list. Nothing here depends on it.
+app.use('/api/3d-print-shop', mountShop());
 
 // Configure session middleware
 app.use(

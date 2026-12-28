@@ -28,9 +28,12 @@ function run(files) {
   }
 }
 
-const files = readdirSync('test')
-  .filter((name) => name.endsWith('.test.js'))
-  .map((name) => `test/${name}`);
+const testsIn = (folder) =>
+  readdirSync(folder, { recursive: true })
+    .filter((name) => name.endsWith('.test.js'))
+    .map((name) => `${folder}/${name}`);
+// The 3D print shop has its own tests, in its own folder (shop/README.md).
+const files = [...testsIn('test'), ...testsIn('shop/test')];
 const first = run(files);
 if (first.stats.passes === 0) {
   console.error('No test passed, so nothing was checked.');

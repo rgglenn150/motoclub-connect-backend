@@ -1,0 +1,174 @@
+import { createHash } from 'node:crypto';
+import express from 'express';
+import { onAccessList, signedIn } from './access.js';
+import { isUnavailable, openDatabase } from './db.js';
+import * as pages from './pages.js';
+import { invalid, refuse, send, unavailable } from './result.js';
+import * as orders from './services/orders.js';
+import * as payments from './services/payments.js';
+import * as prints from './services/prints.js';
+import * as quotes from './services/quotes.js';
+import { saveSettings } from './services/settings.js';
+import * as spools from './services/spools.js';
+import * as supplies from './services/supplies.js';
+import { check, idSchema } from './validation.js';
+
+/** Contract: Weeboo-3D-App specs/004-shop-online/contracts/README.md */
+export const PAGES = {
+  '/me': pages.me,
+  '/settings': pages.settings,
+  '/customers': pages.customers,
+  '/quotes': pages.quotes,
+  '/quotes/form': pages.newQuote,
+  '/quotes/:id': pages.quote,
+  '/filament': pages.spools,
+  '/filament/:id': pages.spool,
+  '/supplies': pages.supplies,
+  '/supplies/:id': pages.supply,
+  '/orders': pages.orders,
+  '/orders/:id': pages.order,
+  '/prints': pages.prints,
+  '/prints/:id': pages.print,
+};
+
+/** Each gets the records and what was sent, and for one record its number in between. */
+const forOne = (save) => (records, body, id) => save(records, id, body);
+
+/** The number of a quote comes from the address, never from what was sent. */
+const quoteWith = (records, body, id = null) =>
+  quotes.saveQuote(records, { ...body, id });
+
+async function createOrder(records, body) {
+  const quoteId = check(idSchema, body?.quoteId);
+  return quoteId.ok
+    ? orders.createOrder(records, quoteId.data)
+    : invalid({ quoteId: 'Pick a quote' });
+}
+
+export const SAVES = {
+  'PATCH /settings': saveSettings,
+  'POST /quotes': quoteWith,
+  'PUT /quotes/:id': quoteWith,
+  'DELETE /quotes/:id': forOne(quotes.deleteQuote),
+  'POST /quotes/:id/status': (records, body, id) =>
+    quotes.setQuoteStatus(records, id, body?.status),
+  'POST /quotes/:id/undo': forOne(quotes.undoQuoteDecision),
+  'POST /filament': spools.addSpool,
+  'PUT /filament/:id': forOne(spools.editSpool),
+  'POST /filament/:id/correct': forOne(spools.correctSpool),
+  'POST /filament/:id/archive': forOne(spools.archiveSpool),
+  'POST /filament/:id/restore': forOne(spools.restoreSpool),
+  'POST /supplies': supplies.addSupply,
+  'PUT /supplies/:id': forOne(supplies.editSupply),
+  'POST /supplies/:id/buy': forOne(supplies.buySupply),
+  'POST /supplies/:id/use': forOne(supplies.recordUse),
+  'POST /supplies/:id/count': forOne(supplies.correctSupply),
+  'POST /supplies/:id/archive': forOne(supplies.archiveSupply),
+  'POST /supplies/:id/restore': forOne(supplies.restoreSupply),
+  'POST /orders': createOrder,
+  'PATCH /orders/:id': forOne(orders.editOrder),
+  'POST /orders/:id/stage': (records, body, id) =>
+    orders.setOrderStage(records, id, body?.stage),
+  'POST /prints': (records, body) => prints.logPrint(records, body),
+  'POST /prints/:id/cancel': forOne(prints.cancelPrint),
+  'POST /payments': (records, body) => payments.recordPayment(records, body),
+  'POST /payments/:id/cancel': forOne(payments.cancelPayment),
+};
+
+const notFound = () => refuse('not_found', 'This page does not exist.');
+
+/** Undefined for an address without a number, null for one that can't be a record's number. */
+function numberIn({ id }) {
+  if (id === undefined) return undefined;
+  return /^[1-9]\d{0,14}$/.test(id) ? Number(id) : null;
+}
+
+const searchIn = ({ search, status, view, archived, low, failed }) => ({
+  search: typeof search === 'string' ? search.slice(0, 120) : '',
+  status,
+  view,
+  archived: archived === '1',
+  low: low === '1',
+  failed: failed === '1',
+});
+
+const fingerprint = (req) =>
+  createHash('sha256')
+    .update(`${req.method} ${req.path}\n${JSON.stringify(req.body ?? null)}`)
+    .digest('hex');
+
+/** Every error ends here, so none can reach motoclub. Only the error itself is logged, never records. */
+const answer = (work) => async (req, res, next) => {
+  try {
+    const result = await work(req, res);
+    if (result) send(res, result);
+    else next();
+  } catch (error) {
+    console.error('3D print shop:', error?.stack);
+    if (res.headersSent) return;
+    send(
+      res,
+      isUnavailable(error)
+        ? unavailable()
+        : refuse(
+            'failed',
+            'Something went wrong and nothing was saved. Please try again.'
+          )
+    );
+  }
+};
+
+export function createShop(uri, options) {
+  const shop = openDatabase(uri, options);
+  // A first try at start. When it fails, the next request tries again.
+  shop
+    .connect()
+    .catch((error) => console.error('3D print shop database:', error?.message));
+
+  const router = express.Router();
+  router.use(signedIn);
+  router.use(
+    answer(async (req) =>
+      (await onAccessList(shop.access, req.user))
+        ? null
+        : refuse('no_access', "This account doesn't have access to the shop.")
+    )
+  );
+
+  for (const [path, page] of Object.entries(PAGES)) {
+    router.get(
+      path,
+      answer(async (req) => {
+        const id = numberIn(req.params);
+        const data =
+          id === null
+            ? null
+            : await shop.read((records) =>
+                page(records, id, searchIn(req.query))
+              );
+        return data ? { ok: true, data } : notFound();
+      })
+    );
+  }
+
+  for (const [address, save] of Object.entries(SAVES)) {
+    const [method, path] = address.split(' ');
+    router[method.toLowerCase()](
+      path,
+      answer(async (req) => {
+        const id = numberIn(req.params);
+        if (id === null) return notFound();
+        const key = req.get('Idempotency-Key');
+        if (!key || key.length > 100) {
+          return refuse('invalid', 'This save has no key, so it was refused.');
+        }
+        return shop.write({ key, content: fingerprint(req) }, (records) =>
+          save(records, req.body, id)
+        );
+      })
+    );
+  }
+
+  router.use(answer(async () => notFound()));
+  return { handler: router, shop };
+}
