@@ -5,7 +5,7 @@ import request from 'supertest';
 import sinon from 'sinon';
 import { app } from '../server.js';
 import User from '../models/UserModel.js';
-import { createLoginLimits, LOGIN_LIMIT_MESSAGE } from '../middlewares/rateLimit.js';
+import { createLoginLimits, LOGIN_LIMIT_MESSAGE, loginClientKey } from '../middlewares/rateLimit.js';
 
 // Spec 023, US2: guessing passwords is limited per account and per address.
 describe('Sign-in limits', () => {
@@ -90,6 +90,56 @@ describe('Sign-in limits', () => {
     clock.tick(15 * 60 * 1000 + 1000);
 
     expect((await attempt(server, { password: 'right' })).status).to.equal(200);
+  });
+
+  // Spec 024: people signing in on pspipes.net all arrive from that site's server.
+  describe('with an address forwarded by the site', () => {
+    const SECRET = 'a-secret-of-at-least-32-characters';
+    const before = process.env.SITE_PROXY_SECRET;
+    beforeEach(() => {
+      process.env.SITE_PROXY_SECRET = SECRET;
+    });
+    afterEach(() => {
+      if (before === undefined) delete process.env.SITE_PROXY_SECRET;
+      else process.env.SITE_PROXY_SECRET = before;
+    });
+    const forwarded = (server, visitor, secret, i = 0) => {
+      const sent = attempt(server, { email: `rider${i}@example.com`, from: '192.0.2.1' }).set('X-Site-Client-IP', visitor);
+      return secret === undefined ? sent : sent.set('X-Site-Proxy-Secret', secret);
+    };
+
+    it('limits each visitor on their own', async () => {
+      const server = tiny();
+      for (let i = 0; i < 10; i += 1) {
+        expect((await forwarded(server, '203.0.113.1', SECRET, i)).status).to.equal(400);
+      }
+
+      expect((await forwarded(server, '203.0.113.1', SECRET, 10)).status).to.equal(429);
+      expect((await forwarded(server, '203.0.113.2', SECRET, 11)).status).to.equal(400);
+    });
+
+    for (const [name, secret] of [['no secret', undefined], ['a wrong secret', 'x'.repeat(SECRET.length)]]) {
+      it(`ignores a made-up address with ${name}`, async () => {
+        const server = tiny();
+        for (let i = 0; i < 10; i += 1) {
+          expect((await forwarded(server, `203.0.113.${i + 1}`, secret, i)).status).to.equal(400);
+        }
+
+        expect((await forwarded(server, '203.0.113.99', secret, 10)).status).to.equal(429);
+      });
+    }
+
+    it('trusts nothing when the server has no secret, a short one, or no valid address', () => {
+      const req = (address, secret) => ({
+        ip: '192.0.2.1',
+        get: (name) => ({ 'x-site-client-ip': address, 'x-site-proxy-secret': secret })[name],
+      });
+      expect(loginClientKey(req('203.0.113.1', SECRET), SECRET)).to.equal('203.0.113.1');
+      expect(loginClientKey(req('203.0.113.1', ''), '')).to.equal('192.0.2.1');
+      expect(loginClientKey(req('203.0.113.1', 'short'), 'short')).to.equal('192.0.2.1');
+      expect(loginClientKey(req('anything', SECRET), SECRET)).to.equal('192.0.2.1');
+      expect(loginClientKey(req(undefined, SECRET), SECRET)).to.equal('192.0.2.1');
+    });
   });
 
   // The real route: an account that exists and one that doesn't look the same.
