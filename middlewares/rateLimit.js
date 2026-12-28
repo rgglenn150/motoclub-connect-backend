@@ -113,6 +113,20 @@ const accountKey = (req) =>
     .update(req.body.email.trim().toLowerCase())
     .digest('hex');
 
+/**
+ * Who is signing in (spec 024). People signing in on pspipes.net all arrive from
+ * that site's server, so it forwards the visitor's address. That address counts
+ * only together with the shared secret; otherwise anyone could invent a new one
+ * for every try.
+ */
+export function loginClientKey(req, secret = process.env.SITE_PROXY_SECRET) {
+  const forwardedIp = req.get('x-site-client-ip') ?? '';
+  return net.isIP(forwardedIp) &&
+    secretMatches(req.get('x-site-proxy-secret'), secret)
+    ? ipKeyGenerator(forwardedIp)
+    : ipKeyGenerator(req.ip);
+}
+
 export function createLoginLimits() {
   const shared = {
     windowMs: LOGIN_WINDOW_MS,
@@ -126,7 +140,7 @@ export function createLoginLimits() {
   };
   return [
     // First, so one address can't fill the memory with made-up accounts.
-    rateLimit({ ...shared, keyGenerator: (req) => ipKeyGenerator(req.ip) }),
+    rateLimit({ ...shared, keyGenerator: (req) => loginClientKey(req) }),
     rateLimit({
       ...shared,
       skip: (req) => !hasEmail(req),
