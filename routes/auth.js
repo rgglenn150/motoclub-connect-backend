@@ -8,12 +8,13 @@ import {
   facebookLogin,
   facebookRegister,
 } from '../controllers/facebookAuthController.js';
+import { loginLimits } from '../middlewares/rateLimit.js';
 
 const router = express.Router();
 
 // signup new user
 router.post('/signup', signupUser);
-router.post('/login', loginUser);
+router.post('/login', loginLimits, loginUser);
 router.post('/logout', logout);
 
 // Facebook authentication routes

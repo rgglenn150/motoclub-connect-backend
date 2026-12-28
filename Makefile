@@ -1,8 +1,13 @@
-.PHONY: redeploy pull build stop start restart logs clean
+.PHONY: redeploy rollback pull build stop start restart logs clean
 
 # Default target
-redeploy: pull build restart
-	@echo "Deployment complete!"
+# (tries the new version first and goes back if it fails, spec 023)
+redeploy: pull
+	bash scripts/deploy.sh
+
+# Start the version before the live one again
+rollback:
+	bash scripts/deploy.sh rollback
 
 # Pull latest changes from master branch
 pull:

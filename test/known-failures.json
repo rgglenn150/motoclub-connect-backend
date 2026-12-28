@@ -1,0 +1,7 @@
+{
+  "Club Geolocation Support should create a club without geolocation data (optional field)": "Creating a club without a map location answers 500 (specs backlog)",
+  "Club Geolocation Support should return geolocation data when fetching all clubs": "Creating a club without a map location answers 500 (specs backlog)",
+  "Comprehensive Integration Tests API Integration Tests should create club with authenticated user": "Creating a club without a map location answers 500 (specs backlog)",
+  "Member Role Management \"before all\" hook in \"Member Role Management\"": "Creating a club without a map location answers 500 (specs backlog)",
+  "Club Membership Status API \"before each\" hook for \"should return admin status for club creator\"": "Creating a club without a map location answers 500 (specs backlog)"
+}

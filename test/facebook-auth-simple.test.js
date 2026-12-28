@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import request from 'supertest';
-import sinon from 'sinon';
-import axios from 'axios';
+import { stubFacebook } from './facebookStub.js';
 import { app } from '../server.js';
 
 describe('Facebook Authentication - Simple Tests', function () {
@@ -9,7 +8,7 @@ describe('Facebook Authentication - Simple Tests', function () {
 
   beforeEach(function () {
     // Create stub for Facebook API calls
-    axiosStub = sinon.stub(axios, 'get');
+    axiosStub = stubFacebook();
   });
 
   afterEach(function () {
