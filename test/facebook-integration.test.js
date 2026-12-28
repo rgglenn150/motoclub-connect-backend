@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import request from 'supertest';
-import sinon from 'sinon';
-import axios from 'axios';
+import { profileCalls, stubFacebook } from './facebookStub.js';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { app } from '../server.js';
@@ -11,7 +10,7 @@ describe('Facebook Authentication Integration', function () {
   let axiosStub;
 
   beforeEach(async function () {
-    axiosStub = sinon.stub(axios, 'get');
+    axiosStub = stubFacebook();
     // Clean up test database - check if connection is available
     if (mongoose.connection.readyState === 1) {
       await User.deleteMany({});
@@ -43,7 +42,7 @@ describe('Facebook Authentication Integration', function () {
       });
 
       // Should now get 200 for auto-registered user, API call should be made
-      expect(axiosStub.calledOnce).to.be.true;
+      expect(profileCalls(axiosStub)).to.have.lengthOf(1);
       expect(response.status).to.equal(200); // Auto-registration should succeed
     });
 
@@ -91,11 +90,11 @@ describe('Facebook Authentication Integration', function () {
         });
 
       // Should get success, and API call should be made
-      expect(axiosStub.calledOnce).to.be.true;
+      expect(profileCalls(axiosStub)).to.have.lengthOf(1);
       expect(response.status).to.equal(200);
 
       // Verify the Facebook Graph API was called with correct parameters
-      const apiUrl = axiosStub.firstCall.args[0];
+      const apiUrl = profileCalls(axiosStub)[0].args[0];
       expect(apiUrl).to.include('graph.facebook.com/me');
       expect(apiUrl).to.include('access_token=create_test_token');
       expect(apiUrl).to.include(
@@ -124,7 +123,7 @@ describe('Facebook Authentication Integration', function () {
         username: 'sessiontestuser',
       });
 
-      expect(axiosStub.calledOnce).to.be.true;
+      expect(profileCalls(axiosStub)).to.have.lengthOf(1);
       // Session handling is tested regardless of success/failure
     });
   });

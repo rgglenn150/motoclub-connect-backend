@@ -15,8 +15,43 @@ const createToken = (_id) =>
     }
   );
 
+// Only tokens Facebook made for this app are accepted (spec 023, US3).
+// Errors are logged by message only: the request holds the token and app secret.
+const checkTokenIsOurs = async (accessToken) => {
+  const { FACEBOOK_APP_ID, FACEBOOK_APP_SECRET } = process.env;
+  if (!FACEBOOK_APP_ID || !FACEBOOK_APP_SECRET) {
+    console.error('FACEBOOK_APP_ID or FACEBOOK_APP_SECRET is not set');
+    throw new Error(
+      "Facebook sign-in isn't available right now. Please sign in with your email."
+    );
+  }
+  let answer;
+  try {
+    const response = await axios.get(
+      'https://graph.facebook.com/debug_token',
+      {
+        params: {
+          input_token: accessToken,
+          access_token: `${FACEBOOK_APP_ID}|${FACEBOOK_APP_SECRET}`,
+        },
+        timeout: 10000,
+      }
+    );
+    answer = response.data?.data;
+  } catch (error) {
+    console.error('Facebook token check failed:', error.message);
+    throw new Error(
+      "Facebook can't be reached right now. Please try again, or sign in with your email."
+    );
+  }
+  if (answer?.is_valid !== true || String(answer.app_id) !== FACEBOOK_APP_ID) {
+    throw new Error('Invalid Facebook access token');
+  }
+};
+
 // Verify Facebook access token with Facebook Graph API
 const verifyFacebookToken = async (accessToken) => {
+  await checkTokenIsOurs(accessToken);
   try {
     const response = await axios.get(
       `https://graph.facebook.com/me?access_token=${accessToken}&fields=id,email,first_name,last_name,picture.type(large)`

@@ -93,3 +93,46 @@ export function createShareRateLimit({
 }
 
 export const shareRateLimit = createShareRateLimit();
+
+/**
+ * Wrong sign-ins (spec 023, US2): 10 in 15 minutes per address and per account.
+ * Only a 400 answer counts, so successes and server errors never lock anyone out.
+ */
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILS = 10;
+export const LOGIN_LIMIT_MESSAGE =
+  'Too many tries. Please wait 15 minutes and try again.';
+
+const hasEmail = (req) =>
+  typeof req.body?.email === 'string' && req.body.email.trim() !== '';
+
+// Hashed, so no email is kept in memory and a very long one takes no space.
+const accountKey = (req) =>
+  crypto
+    .createHash('sha256')
+    .update(req.body.email.trim().toLowerCase())
+    .digest('hex');
+
+export function createLoginLimits() {
+  const shared = {
+    windowMs: LOGIN_WINDOW_MS,
+    limit: LOGIN_MAX_FAILS,
+    standardHeaders: false,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (req, res) => res.statusCode !== 400,
+    handler: (req, res) =>
+      res.status(429).json({ message: LOGIN_LIMIT_MESSAGE }),
+  };
+  return [
+    // First, so one address can't fill the memory with made-up accounts.
+    rateLimit({ ...shared, keyGenerator: (req) => ipKeyGenerator(req.ip) }),
+    rateLimit({
+      ...shared,
+      skip: (req) => !hasEmail(req),
+      keyGenerator: accountKey,
+    }),
+  ];
+}
+
+export const loginLimits = createLoginLimits();

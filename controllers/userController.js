@@ -47,9 +47,14 @@ export const uploadProfilePhoto = async (req, res) => {
             console.error('Cloudinary upload error:', error);
             return res.status(500).json({ message: 'Image upload failed' });
           }
-          user.profilePhoto = result.secure_url;
-          await user.save();
-          res.status(200).json({ imageUrl: result.secure_url });
+          try {
+            user.profilePhoto = result.secure_url;
+            await user.save();
+            res.status(200).json({ imageUrl: result.secure_url });
+          } catch (saveError) {
+            console.error('Error saving profile photo:', saveError.message);
+            res.status(500).json({ message: 'Server Error' });
+          }
         }
       )
       .end(processedImageBuffer);

@@ -89,6 +89,16 @@ describe('POST /api/user/profile-photo size limit', () => {
     expect(user.save.calledOnce).to.equal(true);
   });
 
+  it('answers 500 when the new photo cannot be saved', async () => {
+    user.save.rejects(new Error('database is away'));
+    sinon.stub(console, 'error');
+
+    const res = await send().attach('profilePhoto', png, 'profile.png');
+
+    expect(res.status).to.equal(500);
+    expect(res.body).to.deep.equal({ message: 'Server Error' });
+  });
+
   it('still answers 400 when no file is sent', async () => {
     const res = await send();
 

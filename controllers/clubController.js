@@ -155,12 +155,10 @@ async function createClub(req, res) {
       roles: ['member', 'admin'],
     });
     await creatorMember.save();
-    console.log('New member created:', creatorMember);
     newClub.members.push(creatorMember._id);
 
     // 7. Save the new club to the database
     await newClub.save();
-    console.log('Club updated with new member:', newClub);
 
     // 8. Respond with the newly created club data
     res.status(201).json(newClub);
@@ -624,7 +622,6 @@ async function getClubById(req, res) {
 
     console.log('Returning club by ID:', clubData._id);
     console.log('Members count:', clubData.members?.length);
-    console.log('First member (if any):', clubData.members?.[0]);
     res.status(200).json({
       message: 'Club retrieved successfully',
       club: clubData,
@@ -811,7 +808,6 @@ async function getMembershipStatus(req, res) {
 
     // Check if user is a member of the club
     const member = await Member.findOne({ club: clubId, user: userId });
-    console.log('Found member:', member);
     
     if (member) {
       // User is a member - check if they're admin
@@ -1398,8 +1394,6 @@ async function getNearbyClubs(req, res) {
     // Extract and validate query parameters
     const { latitude, longitude, radius = 50, limit = 20, includePrivate = 'false' } = req.query;
 
-    console.log('Getting nearby clubs with params:', { latitude, longitude, radius, limit, includePrivate });
-
     // Comprehensive input validation
     const validationErrors = [];
 
@@ -1453,8 +1447,6 @@ async function getNearbyClubs(req, res) {
       // Include private club filter
       ...(includePrivateClubs ? {} : { isPrivate: { $ne: true } })
     };
-
-    console.log('Geospatial query:', JSON.stringify(matchCriteria, null, 2));
 
     try {
       // Primary query: Use MongoDB's native geospatial capabilities
