@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { makeFile, readAll } from './backup/file.js';
 import { restoreInto } from './backup/restore.js';
+import { keyStore } from './keys.js';
 import { prepare, recordsIn } from './records.js';
 import { refuse } from './result.js';
 
@@ -148,6 +149,7 @@ export function openDatabase(
         return (await access.deleteOne({ _id: accountId })).deletedCount === 1;
       },
     },
+    keys: keyStore(() => collection('keys')),
     /** The database itself, for the tests. */
     raw: async () => (await connect()).db,
     connect,

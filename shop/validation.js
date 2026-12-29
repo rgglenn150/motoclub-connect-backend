@@ -156,6 +156,22 @@ export const quoteSchema = z.object({
   rates: z.enum(['keep', 'current']),
 });
 
+/** A quote without its customer, to calculate it before anything is saved. */
+export const priceSchema = quoteSchema.omit({
+  id: true,
+  customer: true,
+  rates: true,
+});
+/** A draft from Claude. It can only name a customer, not pick a number. */
+export const draftSchema = priceSchema.extend({
+  customer: z
+    .strictObject({ name: text(120, "Enter the customer's name") })
+    .nullish(),
+  /** What the owner agreed to, and which version of the draft they saw. */
+  shownPrice: money,
+  seenAt: z.iso.datetime().nullish(),
+});
+
 export const statusSchema = z.enum(QUOTE_STATUSES);
 
 const day = z

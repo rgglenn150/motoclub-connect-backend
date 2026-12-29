@@ -82,9 +82,10 @@ async function takeSupplies(records, supplies, problems) {
 
 /**
  * Saves a print with its cost and takes what it used out of stock, all together or not at all.
+ * `mark` says who added it, when that wasn't the owner on screen.
  * If more was used than is recorded, the count was wrong: the owner confirms with countIsWrong, and a correction is recorded first.
  */
-export async function logPrint(records, input, today) {
+export async function logPrint(records, input, today, mark = {}) {
   const parsed = check(printSchema, input);
   if (!parsed.ok) return parsed;
   const {
@@ -188,6 +189,7 @@ export async function logPrint(records, input, today) {
   }
   const printId = await records.insert('prints', {
     ...fields,
+    ...mark,
     orderId,
     title,
     ...rates,

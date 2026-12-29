@@ -4,8 +4,9 @@ import { onAccessList, signedIn } from './access.js';
 import { dailyFrom, startDaily } from './backup/daily.js';
 import { MOST_SENT, openFile } from './backup/restore.js';
 import { isUnavailable, openDatabase } from './db.js';
+import { checkKey, KEY_PAGES, KEY_SAVES, limitWrongKeys } from './by-key.js';
 import * as pages from './pages.js';
-import { invalid, refuse, send, unavailable } from './result.js';
+import { done, invalid, refuse, send, unavailable } from './result.js';
 import * as orders from './services/orders.js';
 import * as payments from './services/payments.js';
 import * as prints from './services/prints.js';
@@ -102,7 +103,9 @@ const searchIn = ({ search, status, view, archived, low, failed }) => ({
 
 const fingerprint = (req) =>
   createHash('sha256')
-    .update(`${req.method} ${req.path}\n${JSON.stringify(req.body ?? null)}`)
+    .update(
+      `${req.method} ${req.baseUrl}${req.path}\n${JSON.stringify(req.body ?? null)}`
+    )
     .digest('hex');
 
 const NOT_A_FILE = "This file can't be read as a backup. Nothing was restored.";
@@ -143,26 +146,8 @@ const answer = (work) => async (req, res, next) => {
   }
 };
 
-export function createShop(uri, options) {
-  const shop = openDatabase(uri, options);
-  // A first try at start. When it fails, the next request tries again.
-  shop
-    .connect()
-    .catch((error) => console.error('3D print shop database:', error?.message));
-  const daily = dailyFrom(process.env);
-  if (daily) startDaily(shop, daily);
-
-  const router = express.Router();
-  router.use(signedIn);
-  router.use(
-    answer(async (req) =>
-      (await onAccessList(shop.access, req.user))
-        ? null
-        : refuse('no_access', "This account doesn't have access to the shop.")
-    )
-  );
-
-  for (const [path, page] of Object.entries(PAGES)) {
+function addPages(router, shop, addresses) {
+  for (const [path, page] of Object.entries(addresses)) {
     router.get(
       path,
       answer(async (req) => {
@@ -173,12 +158,14 @@ export function createShop(uri, options) {
             : await shop.read((records) =>
                 page(records, id, searchIn(req.query))
               );
-        return data ? { ok: true, data } : notFound();
+        return data ? done(data) : notFound();
       })
     );
   }
+}
 
-  for (const [address, save] of Object.entries(SAVES)) {
+function addSaves(router, shop, addresses) {
+  for (const [address, save] of Object.entries(addresses)) {
     const [method, path] = address.split(' ');
     router[method.toLowerCase()](
       path,
@@ -193,6 +180,58 @@ export function createShop(uri, options) {
       })
     );
   }
+}
+
+/** The addresses for the limited key. They never look at a sign-in, and the others never at the key. */
+function openToKey(shop, wrongKeys) {
+  const router = express.Router();
+  if (Number.isFinite(wrongKeys)) router.use(limitWrongKeys(wrongKeys));
+  router.use(answer(checkKey(shop.keys)));
+  addPages(router, shop, KEY_PAGES);
+  addSaves(router, shop, KEY_SAVES);
+  router.post(
+    '/quotes/price',
+    answer((req) => shop.read((records) => quotes.priceOnly(records, req.body)))
+  );
+  router.use(answer(async () => notFound()));
+  return router;
+}
+
+export function createShop(uri, { wrongKeys = 10, ...options } = {}) {
+  const shop = openDatabase(uri, options);
+  // A first try at start. When it fails, the next request tries again.
+  shop
+    .connect()
+    .catch((error) => console.error('3D print shop database:', error?.message));
+  const daily = dailyFrom(process.env);
+  if (daily) startDaily(shop, daily);
+
+  const router = express.Router();
+  router.use('/by-key', openToKey(shop, wrongKeys));
+  router.use(signedIn);
+  router.use(
+    answer(async (req) =>
+      (await onAccessList(shop.access, req.user))
+        ? null
+        : refuse('no_access', "This account doesn't have access to the shop.")
+    )
+  );
+
+  addPages(router, shop, PAGES);
+  addSaves(router, shop, SAVES);
+
+  // Not a normal save: that would keep the answer, and with it the key, for a week.
+  router.post(
+    '/key',
+    answer(async (req) => done({ key: await shop.keys.make(req.user._id) }))
+  );
+  router.delete(
+    '/key',
+    answer(async () => {
+      await shop.keys.end();
+      return done(null);
+    })
+  );
 
   router.get(
     '/backup/file',

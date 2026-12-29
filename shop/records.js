@@ -18,10 +18,10 @@ const orNull = (type) => ({
   bsonType: [type.bsonType, 'null'].flat(),
 });
 const oneOf = (...values) => ({ enum: values });
-const object = (fields) => ({
+const object = (fields, optional = {}) => ({
   bsonType: 'object',
   required: Object.keys(fields),
-  properties: fields,
+  properties: { ...fields, ...optional },
   additionalProperties: false,
 });
 const list = (fields, minItems = 0) => ({
@@ -57,6 +57,8 @@ const cancelled = { cancelledAt: orNull(time), cancelReason: orNull(text) };
 const cancelledTogether = {
   $eq: [{ $eq: ['$cancelledAt', null] }, { $eq: ['$cancelReason', null] }],
 };
+/** Absent on everything the owner adds, so older records and backup files stay valid. */
+const addedBy = { addedBy: oneOf('chat') };
 const hasReason = { $ne: ['$reason', null] };
 
 export const COLLECTIONS = {
@@ -209,6 +211,7 @@ export const COLLECTIONS = {
       sentAt: orNull(time),
       decidedAt: orNull(time),
     },
+    optional: addedBy,
     defaults: { status: 'draft', sentAt: null, decidedAt: null },
     can: ['update', 'remove'],
   },
@@ -263,6 +266,7 @@ export const COLLECTIONS = {
         cancelledTogether,
       ],
     },
+    optional: addedBy,
     defaults: { cancelledAt: null, cancelReason: null },
     can: ['cancel'],
     indexes: [
@@ -291,8 +295,10 @@ export const COLLECTIONS = {
   },
 };
 
-const validatorOf = ({ fields, rule }) => {
-  const shape = { $jsonSchema: object({ _id: whole(1), ...fields }) };
+const validatorOf = ({ fields, optional, rule }) => {
+  const shape = {
+    $jsonSchema: object({ _id: whole(1), ...fields }, optional),
+  };
   return rule ? { $and: [shape, { $expr: rule }] } : shape;
 };
 

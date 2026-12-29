@@ -19,6 +19,13 @@ Run on the server, with its settings loaded:
     node shop/scripts/access.js list
     node shop/scripts/access.js remove <account ID>
 
+## The limited key
+
+One key, made and switched off on the settings page, lets Claude log prints and save draft
+quotes for the owner. It works only under `/api/3d-print-shop/by-key/`, and `by-key.js` lists
+everything it opens; the other addresses don't accept it. Only its hash is stored. It never
+gets a customer's name, a payment or another quote. What it adds is marked `addedBy: 'chat'`.
+
 ## Backup
 
 - The settings page can download every record as one file, and restore such a file while the
@@ -28,7 +35,8 @@ Run on the server, with its settings loaded:
   and reads it back. The last 14 are kept. An empty shop gets no copy.
 - Without the key the copies can't be read, so keep it somewhere outside the server too.
 - A field added to `records.js` makes older backups unusable until `backup/restore.js` fills it
-  in: raise `VERSION` in `backup/file.js` and handle the older one.
+  in: raise `VERSION` in `backup/file.js` and handle the older one. A field listed as `optional`
+  is the exception: it may be missing.
 
 Run on the server, with its settings loaded:
 
