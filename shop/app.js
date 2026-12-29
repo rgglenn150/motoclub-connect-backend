@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import express from 'express';
 import { onAccessList, signedIn } from './access.js';
+import { dailyFrom, startDaily } from './backup/daily.js';
+import { MOST_SENT, openFile } from './backup/restore.js';
 import { isUnavailable, openDatabase } from './db.js';
 import * as pages from './pages.js';
 import { invalid, refuse, send, unavailable } from './result.js';
@@ -75,6 +77,12 @@ export const SAVES = {
   'POST /payments/:id/cancel': forOne(payments.cancelPayment),
 };
 
+const NO_KEY = 'This save has no key, so it was refused.';
+const keyOf = (req) => {
+  const key = req.get('Idempotency-Key');
+  return key && key.length <= 100 ? key : null;
+};
+
 const notFound = () => refuse('not_found', 'This page does not exist.');
 
 /** Undefined for an address without a number, null for one that can't be a record's number. */
@@ -96,6 +104,23 @@ const fingerprint = (req) =>
   createHash('sha256')
     .update(`${req.method} ${req.path}\n${JSON.stringify(req.body ?? null)}`)
     .digest('hex');
+
+const NOT_A_FILE = "This file can't be read as a backup. Nothing was restored.";
+const receive = express.raw({ type: 'application/gzip', limit: MOST_SENT });
+/** A compressed backup file. Motoclub's own limit is for forms, and is much smaller. */
+const receiveFile = (req, res, next) =>
+  receive(req, res, (error) => {
+    if (!error) return next();
+    return send(
+      res,
+      error.type === 'entity.too.large'
+        ? refuse(
+            'too_large',
+            'This file is too large to be a backup of the shop. Nothing was restored.'
+          )
+        : refuse('invalid', NOT_A_FILE)
+    );
+  });
 
 /** Every error ends here, so none can reach motoclub. Only the error itself is logged, never records. */
 const answer = (work) => async (req, res, next) => {
@@ -124,6 +149,8 @@ export function createShop(uri, options) {
   shop
     .connect()
     .catch((error) => console.error('3D print shop database:', error?.message));
+  const daily = dailyFrom(process.env);
+  if (daily) startDaily(shop, daily);
 
   const router = express.Router();
   router.use(signedIn);
@@ -158,16 +185,31 @@ export function createShop(uri, options) {
       answer(async (req) => {
         const id = numberIn(req.params);
         if (id === null) return notFound();
-        const key = req.get('Idempotency-Key');
-        if (!key || key.length > 100) {
-          return refuse('invalid', 'This save has no key, so it was refused.');
-        }
+        const key = keyOf(req);
+        if (!key) return refuse('invalid', NO_KEY);
         return shop.write({ key, content: fingerprint(req) }, (records) =>
           save(records, req.body, id)
         );
       })
     );
   }
+
+  router.get(
+    '/backup/file',
+    answer(async () => ({ ok: true, data: await shop.backup() }))
+  );
+  router.post(
+    '/backup/restore',
+    receiveFile,
+    answer(async (req) => {
+      const key = keyOf(req);
+      if (!key) return refuse('invalid', NO_KEY);
+      if (!Buffer.isBuffer(req.body)) return refuse('invalid', NOT_A_FILE);
+      const opened = await openFile(req.body);
+      const content = createHash('sha256').update(req.body).digest('hex');
+      return opened.ok ? shop.restore({ key, content }, opened.data) : opened;
+    })
+  );
 
   router.use(answer(async () => notFound()));
   return { handler: router, shop };

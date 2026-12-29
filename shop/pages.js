@@ -1,3 +1,4 @@
+import { backupStatus, dailyFrom } from './backup/daily.js';
 import { pickRates } from './domain/pricing.js';
 import { isLocked, QUOTE_STATUSES } from './domain/quote-status.js';
 import { isLow, spoolLabel } from './domain/stock.js';
@@ -77,6 +78,7 @@ export const me = async (records) => ({
 
 export const settings = async (records) => ({
   settings: await getSettings(records),
+  backup: await backupStatus(records, dailyFrom(process.env) !== null),
 });
 
 export const customers = async (records, _id, { search }) => ({
