@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { makeFile, readAll } from './backup/file.js';
+import { restoreInto } from './backup/restore.js';
 import { prepare, recordsIn } from './records.js';
 import { refuse } from './result.js';
 
@@ -82,38 +84,52 @@ export function openDatabase(
     }
   }
 
+  /**
+   * Saves happen one at a time: each takes the turn first, so of two at once the later one
+   * starts again and sees what the first saved. The same key again gives the first answer.
+   */
+  const once = ({ key, content }, save) =>
+    transaction(async (session, db) => {
+      await db
+        .collection('turn')
+        .updateOne({ _id: 1 }, { $inc: { number: 1 } }, { session });
+      const requests = db.collection('requests');
+      const earlier = await requests.findOne({ _id: key }, { session });
+      if (earlier) {
+        return earlier.content === content
+          ? earlier.result
+          : refuse(
+              'not_allowed',
+              'This was already saved with other details. Reload the page to see it.'
+            );
+      }
+      const result = await save(db, session);
+      if (result.ok) {
+        await requests.insertOne(
+          { _id: key, content, result, at: new Date() },
+          { session }
+        );
+      }
+      return result;
+    });
+
+  let backup = null;
+
   return {
     /** Reads that all see the same moment, even while something is being saved. */
     read: (work) => transaction((session, db) => work(recordsIn(db, session))),
 
-    /**
-     * Saves happen one at a time: each takes the turn first, so of two at once the later one
-     * starts again and sees what the first saved. The same key again gives the first answer.
-     */
-    write: ({ key, content }, save) =>
-      transaction(async (session, db) => {
-        await db
-          .collection('turn')
-          .updateOne({ _id: 1 }, { $inc: { number: 1 } }, { session });
-        const requests = db.collection('requests');
-        const earlier = await requests.findOne({ _id: key }, { session });
-        if (earlier) {
-          return earlier.content === content
-            ? earlier.result
-            : refuse(
-                'not_allowed',
-                'This was already saved with other details. Reload the page to see it.'
-              );
-        }
-        const result = await save(recordsIn(db, session));
-        if (result.ok) {
-          await requests.insertOne(
-            { _id: key, content, result, at: new Date() },
-            { session }
-          );
-        }
-        return result;
-      }),
+    write: (request, save) =>
+      once(request, (db, session) => save(recordsIn(db, session))),
+
+    /** All records of one moment, as a backup file. Asking twice at once makes it once. */
+    backup: () =>
+      (backup ??= transaction(async (session, db) =>
+        makeFile(await readAll(db, session))
+      ).finally(() => (backup = null))),
+    /** Puts the records of an opened backup file into an empty shop, all or none. */
+    restore: (request, file) =>
+      once(request, (db, session) => restoreInto(db, session, file)),
 
     access: {
       async has(accountId) {

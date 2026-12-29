@@ -19,6 +19,23 @@ Run on the server, with its settings loaded:
     node shop/scripts/access.js list
     node shop/scripts/access.js remove <account ID>
 
+## Backup
+
+- The settings page can download every record as one file, and restore such a file while the
+  shop is empty. A restore keeps everything or nothing: the records are read back and compared.
+- With `SHOP_BACKUP_KEY` set, the server looks once an hour whether today's copy exists. If not,
+  it makes one, encrypts it, stores it as a private file at Cloudinary (`3d-print-shop-backups/`)
+  and reads it back. The last 14 are kept. An empty shop gets no copy.
+- Without the key the copies can't be read, so keep it somewhere outside the server too.
+- A field added to `records.js` makes older backups unusable until `backup/restore.js` fills it
+  in: raise `VERSION` in `backup/file.js` and handle the older one.
+
+Run on the server, with its settings loaded:
+
+    node shop/scripts/backup.js now
+    node shop/scripts/backup.js list
+    node shop/scripts/backup.js get <day> > backup.json
+
 ## Tests
 
 They need a MongoDB replica set on this computer, named in `MONGO_LOCAL_URI_TEST`. Each file
