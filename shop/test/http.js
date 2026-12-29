@@ -22,14 +22,17 @@ export function around(shop) {
 }
 export const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-/** The shop answering real requests, with one account on its list. */
-export function temporaryShop() {
+/** The shop answering real requests, with one account on its list. Wrong keys are only counted when asked. */
+export function temporaryShop({ keyLimit = false } = {}) {
   const t = temporaryDb();
   let opened;
   before(async () => {
     const shop = mountShop(TEST_URI, async () => ({
       createShop(uri) {
-        opened = createShop(uri, { name: t.name });
+        opened = createShop(uri, {
+          name: t.name,
+          ...(!keyLimit && { wrongKeys: Infinity }),
+        });
         return opened;
       },
     }));
@@ -53,5 +56,8 @@ export function temporaryShop() {
     }
     return body === undefined ? sent : sent.send(body);
   };
+  /** The same, the way the tool on the owner's Mac asks. */
+  t.byKey = (method, path, body, { shopKey, key } = {}) =>
+    t.send(method, `/by-key${path}`, body, { token: shopKey, key });
   return t;
 }

@@ -3,6 +3,7 @@ import { pickRates } from './domain/pricing.js';
 import { isLocked, QUOTE_STATUSES } from './domain/quote-status.js';
 import { isLow, spoolLabel } from './domain/stock.js';
 import { groupSupplies } from './domain/supplies.js';
+import { keyStatus } from './keys.js';
 import { suggestCustomers } from './services/customers.js';
 import {
   getOrder,
@@ -31,7 +32,11 @@ async function withUsed(inUse, usedIds, get) {
   return [...inUse, ...others];
 }
 
-async function choices(records, quote, { keepArchivedSpools = true } = {}) {
+export async function choices(
+  records,
+  quote,
+  { keepArchivedSpools = true } = {}
+) {
   const spools = await withUsed(
     await listSpools(records, { archived: false }),
     keepArchivedSpools ? (quote?.filaments ?? []).map((f) => f.spoolId) : [],
@@ -79,6 +84,7 @@ export const me = async (records) => ({
 export const settings = async (records) => ({
   settings: await getSettings(records),
   backup: await backupStatus(records, dailyFrom(process.env) !== null),
+  key: await keyStatus(records),
 });
 
 export const customers = async (records, _id, { search }) => ({

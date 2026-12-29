@@ -245,3 +245,22 @@ it('adds up an empty shop', async () => {
   const { records } = await download();
   expect(totalsOf(records)).toMatchObject({ quotePrices: 0, gramsLeft: {} });
 });
+
+it('keeps the mark of what Claude added, and older files without it still restore (005 FR-021)', async () => {
+  const spool = data(await addSpool(t.db, sampleSpool)).id;
+  const { key } = (await t.send('POST', '/key')).body.data;
+  const body = {
+    ...sampleQuote(spool, { customer: null }),
+    shownPrice: 55_000,
+  };
+  delete body.rates;
+  const byKey = await t.byKey('POST', '/quotes', body, { shopKey: key });
+  if (!byKey.body.ok) throw new Error(JSON.stringify(byKey.body));
+  data(await saveQuote(t.db, sampleQuote(spool)));
+  const marks = (records) => records.map((quote) => quote.addedBy);
+  const file = (await t.send('GET', '/backup/file')).body.data;
+  expect(marks(file.records.quotes)).toEqual(['chat', undefined]);
+  await empty();
+  expect((await upload(file)).body.ok).toBe(true);
+  expect(marks(await t.all('quotes'))).toEqual(['chat', undefined]);
+});
