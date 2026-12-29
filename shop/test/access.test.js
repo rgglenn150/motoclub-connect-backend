@@ -8,6 +8,8 @@ const MEMBER = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const requests = [
   ...Object.keys(PAGES).map((path) => ['GET', path]),
   ...Object.keys(SAVES).map((address) => address.split(' ')),
+  ['GET', '/backup/file'],
+  ['POST', '/backup/restore'],
   ['GET', '/nothing-here'],
 ].map(([method, path]) => [method, path.replace(':id', '1')]);
 const answers = async (options) => {
@@ -20,7 +22,7 @@ const answers = async (options) => {
 };
 const unchanged = async () => [await t.all('spools'), await t.all('requests')];
 
-it('covers every request there is', () => expect(requests.length).toBe(40));
+it('covers every request there is', () => expect(requests.length).toBe(42));
 
 it('refuses every request without a sign-in (FR-002)', async () => {
   for (const [method, path] of requests) {
