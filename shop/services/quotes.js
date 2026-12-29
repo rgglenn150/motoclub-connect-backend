@@ -8,7 +8,14 @@ import {
 import { spoolLabel } from '../domain/stock.js';
 import { checkWhole } from '../domain/supplies.js';
 import { done, invalid, refuse } from '../result.js';
-import { check, quoteSchema, statusSchema } from '../validation.js';
+import {
+  check,
+  draftSchema,
+  priceSchema,
+  quoteSchema,
+  statusSchema,
+} from '../validation.js';
+import { customerNamed } from './customers.js';
 import { orderOfQuote } from './orders.js';
 import { matcher } from './search.js';
 import { getSettings } from './settings.js';
@@ -106,25 +113,11 @@ async function pickSupplies(records, supplies, before, keep, problems) {
 }
 
 /**
- * Creates or updates a quote. The price is always worked out here from the stored rates; the form's own result is never trusted.
+ * Everything about a quote except whose it is, worked out here from the stored rates.
  * rates "keep" reuses what an existing quote was made with. A spool or supply newly added to it uses its price today.
  */
-export async function saveQuote(records, input) {
-  const parsed = check(quoteSchema, input);
-  if (!parsed.ok) return parsed;
-  const { id, customer, filaments, supplies, finalPrice, rates, ...fields } =
-    parsed.data;
-
-  const existing = id ? await records.get('quotes', id) : null;
-  if (id && !existing) return missing();
-  if (existing && isLocked(existing.status)) {
-    return refuse(
-      'locked',
-      `This quote is ${existing.status}, so it can't be changed.`
-    );
-  }
-
-  const problems = {};
+async function workOut(records, quote, existing = null, problems = {}) {
+  const { filaments, supplies, finalPrice, rates, ...fields } = quote;
   const keep = rates === 'keep';
   const used = await pickSpools(
     records,
@@ -140,10 +133,6 @@ export async function saveQuote(records, input) {
     keep,
     problems
   );
-  if ('id' in customer && !(await records.get('customers', customer.id))) {
-    problems['customer.name'] =
-      'This customer no longer exists. Type the name again';
-  }
   if (Object.keys(problems).length > 0) return invalid(problems);
 
   const copiedRates = pickRates(
@@ -157,22 +146,109 @@ export async function saveQuote(records, input) {
     return invalid({ quantity: 'These numbers are too large to calculate' });
   }
 
-  const values = {
+  return done({
     ...fields,
-    customerId:
-      'id' in customer
-        ? customer.id
-        : await records.insert('customers', customer),
     ...copiedRates,
     ...resultFields(price),
     finalPrice: finalPrice ?? price.suggested,
     filaments: used.map((f, i) => ({ ...f, cost: price.filaments[i] })),
     supplies: parts.map((s, i) => ({ ...s, cost: price.supplies[i] })),
+  });
+}
+
+/** What a quote would cost, without saving it. */
+export async function priceOnly(records, input) {
+  const parsed = check(priceSchema, input);
+  return parsed.ok ? workOut(records, parsed.data) : parsed;
+}
+
+/**
+ * Creates or updates a quote. The price is always worked out here; the form's own result is never trusted.
+ * `mark` says who added it, when that wasn't the owner on screen. `shownPrice` is what they were shown, if it must still be the same.
+ */
+export async function saveQuote(records, input, { mark, shownPrice } = {}) {
+  const parsed = check(quoteSchema, input);
+  if (!parsed.ok) return parsed;
+  const { id, customer, ...quote } = parsed.data;
+
+  const existing = id ? await records.get('quotes', id) : null;
+  if (id && !existing) return missing();
+  if (existing && isLocked(existing.status)) {
+    return refuse(
+      'locked',
+      `This quote is ${existing.status}, so it can't be changed.`
+    );
+  }
+  const problems = {};
+  if ('id' in customer && !(await records.get('customers', customer.id))) {
+    problems['customer.name'] =
+      'This customer no longer exists. Type the name again';
+  }
+  const worked = await workOut(records, quote, existing, problems);
+  if (!worked.ok) return worked;
+  if (shownPrice !== undefined && worked.data.suggestedPrice !== shownPrice) {
+    return refuse(
+      'not_allowed',
+      'The price is different now, because a rate, spool or supply changed. Nothing was saved. Look at the new price first.'
+    );
+  }
+  const values = {
+    ...worked.data,
+    customerId:
+      'id' in customer
+        ? customer.id
+        : await records.insert('customers', customer),
     updatedAt: new Date(),
   };
-  if (!existing) return done({ id: await records.insert('quotes', values) });
-  await records.update('quotes', existing.id, values);
-  return done({ id: existing.id });
+  if (existing) {
+    await records.update('quotes', existing.id, values);
+    return done({ id: existing.id });
+  }
+  return done({ id: await records.insert('quotes', { ...values, ...mark }) });
+}
+
+/** Drafts this helper added, newest first. Whose they are stays in the shop. */
+export async function draftsBy(records, addedBy) {
+  const drafts = await records.find(
+    'quotes',
+    { addedBy, status: 'draft' },
+    { _id: -1 }
+  );
+  return drafts.map(({ customerId: _, ...quote }) => quote);
+}
+
+/** Adds a draft, or changes one this helper added that nobody changed since it was seen. */
+export async function saveDraftBy(records, addedBy, id, input) {
+  const parsed = check(draftSchema, input);
+  if (!parsed.ok) return parsed;
+  const { customer, shownPrice, seenAt, ...quote } = parsed.data;
+
+  const existing = id === null ? null : await records.get('quotes', id);
+  if (id !== null) {
+    if (existing?.addedBy !== addedBy) return missing();
+    if (existing.status !== 'draft') {
+      return refuse(
+        'locked',
+        `This quote is ${existing.status}, so change it in the shop.`
+      );
+    }
+    if (existing.updatedAt.toISOString() !== seenAt) {
+      return refuse(
+        'not_allowed',
+        'This quote changed in the meantime. Nothing was saved. Look at it again first.'
+      );
+    }
+  }
+  const whose =
+    existing && !customer
+      ? done({ id: existing.customerId })
+      : await customerNamed(records, customer?.name);
+  if (!whose.ok) return whose;
+  return saveQuote(
+    records,
+    { ...quote, id, customer: whose.data, rates: 'current' },
+    { mark: { addedBy }, shownPrice }
+  );
 }
 
 /** Accepting a quote also creates its order. */

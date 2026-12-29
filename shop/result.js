@@ -23,6 +23,7 @@ const STATUS = {
   not_allowed: 409,
   count_too_low: 409,
   too_large: 413,
+  too_many: 429,
   failed: 500,
   unavailable: 503,
 };
