@@ -58,6 +58,10 @@ export const settingsSchema = z
 export const spoolDetailsSchema = z.object({
   material: text(60, 'Enter the material, for example PLA Basic'),
   color: text(60, 'Enter the color'),
+  colorHex: optionalText(7).refine(
+    (value) => value === null || /^#[0-9a-fA-F]{6}$/.test(value),
+    'Use a color from the picker, for example #22c55e'
+  ),
   brand: optionalText(60),
   price: money,
   netWeight: whole(1, MAX_WEIGHT, 'Enter more than 0 g'),
