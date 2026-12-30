@@ -47,8 +47,11 @@ export function totalsOf(records) {
     return sums;
   };
   return {
+    // Without the history, so the totals of older files stay the same.
     counts: Object.fromEntries(
-      Object.keys(COLLECTIONS).map((kind) => [kind, records[kind].length])
+      Object.keys(COLLECTIONS)
+        .filter((kind) => kind !== 'events')
+        .map((kind) => [kind, records[kind].length])
     ),
     quotePrices: add(quotes, (q) => q.finalPrice),
     received: money('received', false),

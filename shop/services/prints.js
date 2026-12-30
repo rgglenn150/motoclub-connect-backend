@@ -5,6 +5,7 @@ import { checkWhole } from '../domain/supplies.js';
 import { formatAmount, formatGrams } from '../domain/units.js';
 import { done, invalid, refuse } from '../result.js';
 import { cancelSchema, check, printSchema } from '../validation.js';
+import { printEntry, printLines, record } from './history.js';
 import { getSettings, shopToday } from './settings.js';
 import { getSpool } from './spools.js';
 import { getSupply } from './supplies.js';
@@ -187,7 +188,7 @@ export async function logPrint(records, input, today, mark = {}) {
       printMinutes: 'These numbers are too large to calculate',
     });
   }
-  const printId = await records.insert('prints', {
+  const print = {
     ...fields,
     ...mark,
     orderId,
@@ -207,10 +208,12 @@ export async function logPrint(records, input, today, mark = {}) {
       ...row,
       cost: cost.supplies[i],
     })),
-  });
+  };
+  const printId = await records.insert('prints', print);
 
   const reason = orderId === null ? title : `${orderNumber(orderId)}, ${title}`;
   const take = async (collection, idField, kind, uses) => {
+    const taken = [];
     for (const { id, amount, short: missing } of uses) {
       const movement = { [idField]: id, printId };
       if (missing > 0) {
@@ -220,6 +223,7 @@ export async function logPrint(records, input, today, mark = {}) {
           change: missing,
           reason: `Count was too low for ${reason}`,
         });
+        taken.push({ id, change: missing, corrected: true });
       }
       await records.insert(collection, {
         ...movement,
@@ -227,15 +231,27 @@ export async function logPrint(records, input, today, mark = {}) {
         change: -amount,
         reason,
       });
+      taken.push({ id, change: -amount, corrected: false });
     }
+    return taken;
   };
-  await take('stock_movements', 'spoolId', 'print', fromSpools);
-  await take('supply_movements', 'supplyId', 'used', fromSupplies);
+  const lines = printLines(print, {
+    spools: await take('stock_movements', 'spoolId', 'print', fromSpools),
+    supplies: await take('supply_movements', 'supplyId', 'used', fromSupplies),
+  });
+  await record(
+    records,
+    printEntry(
+      'print.logged',
+      { ...print, id: printId },
+      { reason: print.wentWrong, lines, ...mark }
+    )
+  );
   return done({ id: printId });
 }
 
 /** Puts back what the print took, so each amount is what it was before it. A spool is never filled above its full weight. */
-export async function cancelPrint(records, id, input) {
+export async function cancelPrint(records, id, input, mark = {}) {
   const parsed = check(cancelSchema, input);
   if (!parsed.ok) return parsed;
   const print = await records.get('prints', id);
@@ -249,6 +265,7 @@ export async function cancelPrint(records, id, input) {
     printId: id,
   };
   const spoolsAlreadyFull = [];
+  const putBack = { spools: [], supplies: [] };
 
   const spoolChanges = totals(
     await records.find('stock_movements', { printId: id }),
@@ -265,6 +282,7 @@ export async function cancelPrint(records, id, input) {
         spoolId,
         change,
       });
+      putBack.spools.push({ id: spoolId, change, corrected: false });
     }
   }
   const supplyChanges = totals(
@@ -279,8 +297,17 @@ export async function cancelPrint(records, id, input) {
         supplyId,
         change: -net,
       });
+      putBack.supplies.push({ id: supplyId, change: -net, corrected: false });
     }
   }
   await records.cancel('prints', id, parsed.data.reason);
+  await record(
+    records,
+    printEntry('print.cancelled', print, {
+      reason: parsed.data.reason,
+      lines: printLines(print, putBack),
+      ...mark,
+    })
+  );
   return done({ spoolsAlreadyFull });
 }

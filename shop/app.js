@@ -32,6 +32,7 @@ export const PAGES = {
   '/orders/:id': pages.order,
   '/prints': pages.prints,
   '/prints/:id': pages.print,
+  '/history': pages.history,
 };
 
 /** Each gets the records and what was sent, and for one record its number in between. */
@@ -92,13 +93,24 @@ function numberIn({ id }) {
   return /^[1-9]\d{0,14}$/.test(id) ? Number(id) : null;
 }
 
-const searchIn = ({ search, status, view, archived, low, failed }) => ({
+const searchIn = ({
+  search,
+  status,
+  view,
+  archived,
+  low,
+  failed,
+  area,
+  before,
+}) => ({
   search: typeof search === 'string' ? search.slice(0, 120) : '',
   status,
   view,
   archived: archived === '1',
   low: low === '1',
   failed: failed === '1',
+  area,
+  before: numberIn({ id: before }) ?? null,
 });
 
 const fingerprint = (req) =>
@@ -220,7 +232,6 @@ export function createShop(uri, { wrongKeys = 10, ...options } = {}) {
   addPages(router, shop, PAGES);
   addSaves(router, shop, SAVES);
 
-  // Not a normal save: that would keep the answer, and with it the key, for a week.
   router.post(
     '/key',
     answer(async (req) => done({ key: await shop.keys.make(req.user._id) }))

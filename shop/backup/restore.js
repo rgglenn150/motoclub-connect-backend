@@ -1,7 +1,9 @@
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { COLLECTIONS } from '../records.js';
+import { fillIn } from '../earlier.js';
+import { COLLECTIONS, recordsIn } from '../records.js';
 import { done, refuse } from '../result.js';
+import { record } from '../services/history.js';
 import {
   checksumOf,
   FORMAT,
@@ -52,10 +54,15 @@ export async function openFile(packed) {
     return no('This backup was made by another version of the shop.');
   }
   const { records } = file;
+  // Files from before the history don't have it. Everything else in them is complete.
+  const kinds =
+    isObject(records) && !Object.hasOwn(records, 'events')
+      ? KINDS.filter((kind) => kind !== 'events')
+      : KINDS;
   const complete =
     isObject(records) &&
-    isDeepStrictEqual(Object.keys(records).sort(), [...KINDS].sort()) &&
-    KINDS.every(
+    isDeepStrictEqual(Object.keys(records).sort(), [...kinds].sort()) &&
+    kinds.every(
       (kind) => Array.isArray(records[kind]) && records[kind].every(isObject)
     ) &&
     records.settings.length === 1 &&
@@ -73,13 +80,13 @@ export async function openFile(packed) {
   ) {
     return no('This backup was changed or damaged after it was made.');
   }
-  return done(file);
+  return done({ ...file, records: { events: [], ...records } });
 }
 
-/** Settings always exist, so they don't count. */
+/** Settings always exist, and changing one leaves an entry in the history, so they don't count. */
 export async function isEmpty(db, session) {
   for (const kind of Object.keys(COLLECTIONS)) {
-    if (kind === 'settings') continue;
+    if (kind === 'settings' || kind === 'events') continue;
     if (await db.collection(kind).findOne({}, { session })) return false;
   }
   return true;
@@ -97,6 +104,7 @@ export async function restoreInto(db, session, { records, totals, madeAt }) {
   }
   try {
     await db.collection('settings').deleteMany({}, { session });
+    await db.collection('events').deleteMany({}, { session });
     for (const kind of Object.keys(COLLECTIONS)) {
       if (records[kind].length === 0) continue;
       await db.collection(kind).insertMany(
@@ -125,7 +133,11 @@ export async function restoreInto(db, session, { records, totals, madeAt }) {
   const same =
     checksumOf(stored) === checksumOf(records) &&
     isDeepStrictEqual(totalsOf(stored), totals);
-  return same
-    ? done({ madeAt, totals })
-    : no("The restored records didn't match the backup.");
+  if (!same) return no("The restored records didn't match the backup.");
+  await fillIn(db, session);
+  await record(recordsIn(db, session), {
+    action: 'backup.restored',
+    areas: ['settings'],
+  });
+  return done({ madeAt, totals });
 }

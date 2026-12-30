@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { openDatabase } from '../db.js';
+import { startHistory } from '../earlier.js';
 import { prepare } from '../records.js';
 import * as customers from '../services/customers.js';
 import * as orders from '../services/orders.js';
@@ -32,6 +33,7 @@ export function temporaryDb() {
       await raw.collection(name).deleteMany({});
     }
     await prepare(raw);
+    await startHistory(raw);
   });
   after(async () => {
     await holder.raw.dropDatabase();
