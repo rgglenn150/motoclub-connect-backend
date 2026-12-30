@@ -134,6 +134,23 @@ it('stops waiting after the time limit and stays usable', async () => {
   }
 });
 
+it('stores the picked spool color and refuses a wrong hex', async () => {
+  const key = 'color-hex';
+  const saved = await t.db.write({ key, content: '' }, (r) =>
+    addSpool(r, { ...sampleSpool, colorHex: '#22C55E' })
+  );
+  expect(data(saved).id).toBeGreaterThanOrEqual(1);
+  const [spool] = await t.all('spools');
+  expect(spool.colorHex).toBe('#22C55E');
+  const wrong = await t.db.write({ key: 'color-hex-2', content: '' }, (r) =>
+    addSpool(r, { ...sampleSpool, colorHex: 'green' })
+  );
+  expect(wrong).toMatchObject({ error: 'invalid' });
+  expect(
+    (await t.all('spools')).filter((record) => record.colorHex).length
+  ).toBe(1);
+});
+
 it('can be prepared again and by two versions at once', async () => {
   const name = `${t.name}_new`;
   let raw;
