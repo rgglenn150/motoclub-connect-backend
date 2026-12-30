@@ -139,7 +139,7 @@ it('stores the picked spool color and refuses a wrong hex', async () => {
   const saved = await t.db.write({ key, content: '' }, (r) =>
     addSpool(r, { ...sampleSpool, colorHex: '#22C55E' })
   );
-  expect(data(saved).id).toBeGreaterThan(0);
+  expect(data(saved).id).toBeGreaterThanOrEqual(1);
   const [spool] = await t.all('spools');
   expect(spool.colorHex).toBe('#22C55E');
   const wrong = await t.db.write({ key: 'color-hex-2', content: '' }, (r) =>

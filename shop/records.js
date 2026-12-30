@@ -88,6 +88,7 @@ export const COLLECTIONS = {
       archivedAt: orNull(time),
       createdAt: time,
     },
+    optional: { colorHex: orNull(text) },
     defaults: { archivedAt: null },
     can: ['update'],
   },
