@@ -1,9 +1,11 @@
 import mongoose from 'mongoose';
 import { makeFile, readAll } from './backup/file.js';
 import { restoreInto } from './backup/restore.js';
+import { startHistory } from './earlier.js';
 import { keyStore } from './keys.js';
 import { prepare, recordsIn } from './records.js';
 import { refuse } from './result.js';
+import { record } from './services/history.js';
 
 export const DATABASE = '3DPrintShop';
 
@@ -31,6 +33,7 @@ export function openDatabase(
       await client.connect();
       const db = client.db(name);
       await prepare(db);
+      await startHistory(db);
       return { client, db };
     } catch (error) {
       // A client that failed to connect once can't be used again.
@@ -87,13 +90,19 @@ export function openDatabase(
 
   /**
    * Saves happen one at a time: each takes the turn first, so of two at once the later one
-   * starts again and sees what the first saved. The same key again gives the first answer.
+   * starts again and sees what the first saved.
    */
-  const once = ({ key, content }, save) =>
+  const inTurn = (save) =>
     transaction(async (session, db) => {
       await db
         .collection('turn')
         .updateOne({ _id: 1 }, { $inc: { number: 1 } }, { session });
+      return save(db, session);
+    });
+
+  /** The same key again gives the first answer. */
+  const once = ({ key, content }, save) =>
+    inTurn(async (db, session) => {
       const requests = db.collection('requests');
       const earlier = await requests.findOne({ _id: key }, { session });
       if (earlier) {
@@ -112,6 +121,19 @@ export function openDatabase(
         );
       }
       return result;
+    });
+
+  /** Not a normal save: that would keep the answer, and with it the key, for a week. */
+  const withKeys = (action, work) =>
+    inTurn(async (db, session) => {
+      const answer = await work(
+        keyStore(async () => db.collection('keys'), session)
+      );
+      if (answer) {
+        const entry = { action, areas: ['settings'] };
+        await record(recordsIn(db, session), entry);
+      }
+      return answer;
     });
 
   let backup = null;
@@ -149,7 +171,11 @@ export function openDatabase(
         return (await access.deleteOne({ _id: accountId })).deletedCount === 1;
       },
     },
-    keys: keyStore(() => collection('keys')),
+    keys: {
+      ...keyStore(() => collection('keys')),
+      make: (accountId) => withKeys('key.made', (keys) => keys.make(accountId)),
+      end: () => withKeys('key.ended', (keys) => keys.end()),
+    },
     /** The database itself, for the tests. */
     raw: async () => (await connect()).db,
     connect,

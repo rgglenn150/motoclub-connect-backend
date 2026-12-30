@@ -1,6 +1,8 @@
+import { changesOf, SETTING_DETAILS } from '../domain/changes.js';
 import { calendarDate } from '../domain/dates.js';
 import { done } from '../result.js';
 import { check, settingsSchema } from '../validation.js';
+import { record } from './history.js';
 
 export async function getSettings(records) {
   const settings = await records.get('settings', 1);
@@ -16,10 +18,26 @@ export const shopToday = async (records) =>
 export async function saveSettings(records, input) {
   const parsed = check(settingsSchema, input);
   if (!parsed.ok) return parsed;
-  const { ratesToCheck } = await getSettings(records);
+  const before = await getSettings(records);
+  const { ratesToCheck } = before;
   await records.update('settings', 1, {
     ...parsed.data,
     ratesToCheck: ratesToCheck.filter((name) => !(name in parsed.data)),
   });
+  const after = { ...before, ...parsed.data };
+  const changes = changesOf(
+    before,
+    after,
+    SETTING_DETAILS,
+    before.currencySymbol,
+    after.currencySymbol
+  );
+  if (changes.length > 0) {
+    await record(records, {
+      action: 'settings.changed',
+      areas: ['settings'],
+      changes,
+    });
+  }
   return done(null);
 }

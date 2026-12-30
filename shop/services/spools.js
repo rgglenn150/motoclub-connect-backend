@@ -10,7 +10,10 @@ import {
   newSpoolSchema,
   spoolDetailsSchema,
 } from '../validation.js';
+import { changesOf, SPOOL_DETAILS } from '../domain/changes.js';
+import { record, spoolEntry, spoolLine } from './history.js';
 import { by, fold } from './search.js';
+import { getSettings } from './settings.js';
 
 const missing = () => refuse('not_found', 'This spool no longer exists.');
 
@@ -56,6 +59,11 @@ export async function addSpool(records, input) {
     kind: 'opening',
     change: opening,
   });
+  const entry = spoolEntry('spool.added', { ...details, id });
+  await record(records, {
+    ...entry,
+    lines: [spoolLine(id, entry.name, opening)],
+  });
   return done({ id });
 }
 
@@ -67,6 +75,12 @@ export async function editSpool(records, id, input) {
   const problem = checkDetails(parsed.data.netWeight, spool.gramsLeft);
   if (problem) return invalid({ netWeight: problem });
   await records.update('spools', id, parsed.data);
+  const { currencySymbol } = await getSettings(records);
+  const changes = changesOf(spool, parsed.data, SPOOL_DETAILS, currencySymbol);
+  if (changes.length > 0) {
+    const now = { ...parsed.data, id };
+    await record(records, spoolEntry('spool.edited', now, { changes }));
+  }
   return done(null);
 }
 
@@ -87,11 +101,25 @@ export async function correctSpool(records, id, input) {
     change: correction.change,
     reason: parsed.data.reason,
   });
+  const entry = spoolEntry('spool.corrected', spool);
+  await record(records, {
+    ...entry,
+    reason: parsed.data.reason,
+    lines: [spoolLine(id, entry.name, correction.change, true)],
+  });
   return done(null);
 }
 
-const setArchived = async (records, id, archivedAt) =>
-  (await records.update('spools', id, { archivedAt })) ? done(null) : missing();
+async function setArchived(records, id, archivedAt) {
+  const spool = await records.get('spools', id);
+  if (!spool) return missing();
+  await records.update('spools', id, { archivedAt });
+  if (Boolean(spool.archivedAt) !== Boolean(archivedAt)) {
+    const action = archivedAt ? 'spool.archived' : 'spool.restored';
+    await record(records, spoolEntry(action, spool));
+  }
+  return done(null);
+}
 
 export const archiveSpool = (records, id) =>
   setArchived(records, id, new Date());

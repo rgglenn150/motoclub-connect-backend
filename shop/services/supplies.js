@@ -1,3 +1,4 @@
+import { changesOf, SUPPLY_DETAILS } from '../domain/changes.js';
 import { isLow } from '../domain/stock.js';
 import {
   checkCount,
@@ -15,7 +16,9 @@ import {
   supplyPurchaseSchema,
   supplyUseSchema,
 } from '../validation.js';
+import { boughtEntry, record, supplyEntry, supplyLine } from './history.js';
 import { by, fold, matcher } from './search.js';
+import { getSettings } from './settings.js';
 
 /** Undefined when every given amount fits the unit. Blank amounts are skipped. */
 function wrongAmounts(unit, amounts) {
@@ -84,7 +87,20 @@ export async function addSupply(records, input) {
     kind: 'opening',
     change: first,
   });
+  await record(
+    records,
+    supplyEntry(
+      'supply.added',
+      { ...details, id },
+      { lines: [supplyLine(id, details, first)] }
+    )
+  );
   return done({ id });
+}
+
+async function supplyChanges(records, before, after) {
+  const { currencySymbol } = await getSettings(records);
+  return changesOf(before, after, SUPPLY_DETAILS, currencySymbol);
 }
 
 /** Checks the input, then runs a change with what is recorded right now. */
@@ -102,6 +118,11 @@ export const editSupply = (records, id, input) =>
     const wrong = wrongAmounts(supply.unit, { packSize, lowLevel });
     if (wrong) return wrong;
     await records.update('supplies', id, details);
+    const now = { ...supply, ...details };
+    const changes = await supplyChanges(records, supply, now);
+    if (changes.length > 0) {
+      await record(records, supplyEntry('supply.edited', now, { changes }));
+    }
   });
 
 /** Adds what was bought and makes its price the one new quotes use. */
@@ -117,6 +138,22 @@ export const buySupply = (records, id, input) =>
       ...bought,
     });
     await records.update('supplies', id, { packSize, packPrice });
+    const { currencySymbol } = await getSettings(records);
+    await record(
+      records,
+      boughtEntry(
+        supply,
+        { ...bought, change: purchaseChange(packs, packSize) },
+        currencySymbol,
+        {
+          changes: await supplyChanges(records, supply, {
+            ...supply,
+            packSize,
+            packPrice,
+          }),
+        }
+      )
+    );
   });
 
 export const recordUse = (records, id, input) =>
@@ -136,6 +173,13 @@ export const recordUse = (records, id, input) =>
       change: use.change,
       reason,
     });
+    await record(
+      records,
+      supplyEntry('supply.used', supply, {
+        reason,
+        lines: [supplyLine(id, supply, use.change)],
+      })
+    );
   });
 
 export const correctSupply = (records, id, input) =>
@@ -151,12 +195,25 @@ export const correctSupply = (records, id, input) =>
       change: correction.change,
       reason,
     });
+    await record(
+      records,
+      supplyEntry('supply.counted', supply, {
+        reason,
+        lines: [supplyLine(id, supply, correction.change, true)],
+      })
+    );
   });
 
-const setArchived = async (records, id, archivedAt) =>
-  (await records.update('supplies', id, { archivedAt }))
-    ? done(null)
-    : refuse('not_found', 'This supply no longer exists.');
+async function setArchived(records, id, archivedAt) {
+  const supply = await records.get('supplies', id);
+  if (!supply) return refuse('not_found', 'This supply no longer exists.');
+  await records.update('supplies', id, { archivedAt });
+  if (Boolean(supply.archivedAt) !== Boolean(archivedAt)) {
+    const action = archivedAt ? 'supply.archived' : 'supply.restored';
+    await record(records, supplyEntry(action, supply));
+  }
+  return done(null);
+}
 
 export const archiveSupply = (records, id) =>
   setArchived(records, id, new Date());

@@ -1,3 +1,4 @@
+import { changesOf, QUOTE_DETAILS } from '../domain/changes.js';
 import { pickRates, priceQuote } from '../domain/pricing.js';
 import {
   canChangeStatus,
@@ -16,6 +17,7 @@ import {
   statusSchema,
 } from '../validation.js';
 import { customerNamed } from './customers.js';
+import { quoteEntry, record } from './history.js';
 import { orderOfQuote } from './orders.js';
 import { matcher } from './search.js';
 import { getSettings } from './settings.js';
@@ -202,9 +204,24 @@ export async function saveQuote(records, input, { mark, shownPrice } = {}) {
   };
   if (existing) {
     await records.update('quotes', existing.id, values);
+    const now = { ...existing, ...values };
+    const changes = changesOf(
+      existing,
+      now,
+      QUOTE_DETAILS,
+      existing.currencySymbol,
+      now.currencySymbol
+    );
+    if (changes.length > 0) {
+      const entry = quoteEntry('quote.edited', now, { changes, ...mark });
+      await record(records, entry);
+    }
     return done({ id: existing.id });
   }
-  return done({ id: await records.insert('quotes', { ...values, ...mark }) });
+  const newId = await records.insert('quotes', { ...values, ...mark });
+  const added = { ...values, id: newId };
+  await record(records, quoteEntry('quote.added', added, mark));
+  return done({ id: newId });
 }
 
 /** Drafts this helper added, newest first. Whose they are stays in the shop. */
@@ -269,7 +286,11 @@ export async function setQuoteStatus(records, id, input) {
     status,
     ...(status === 'sent' ? { sentAt: now } : { decidedAt: now }),
   });
-  if (status === 'accepted') await records.insert('orders', { quoteId: id });
+  const orderId =
+    status === 'accepted'
+      ? await records.insert('orders', { quoteId: id })
+      : null;
+  await record(records, quoteEntry(`quote.${status}`, quote, { orderId }));
   return done(null);
 }
 
@@ -288,6 +309,8 @@ export async function undoQuoteDecision(records, id) {
   }
   if (order) await records.remove('orders', order.id);
   await records.update('quotes', id, { status, decidedAt: null });
+  const orderId = order?.id ?? null;
+  await record(records, quoteEntry('quote.undone', quote, { orderId }));
   return done(null);
 }
 
@@ -301,5 +324,6 @@ export async function deleteQuote(records, id) {
     );
   }
   await records.remove('quotes', id);
+  await record(records, quoteEntry('quote.deleted', quote));
   return done(null);
 }

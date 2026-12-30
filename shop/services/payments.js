@@ -2,6 +2,7 @@ import { balanceOf } from '../domain/orders.js';
 import { formatMoney } from '../domain/units.js';
 import { done, invalid, refuse } from '../result.js';
 import { cancelSchema, check, paymentSchema } from '../validation.js';
+import { paymentEntry, record } from './history.js';
 import { shopToday } from './settings.js';
 
 export async function recordPayment(records, input, today) {
@@ -28,7 +29,12 @@ export async function recordPayment(records, input, today) {
       amount: `You have only kept ${formatMoney(kept, quote.currencySymbol)} of this order's payments`,
     });
   }
-  return done({ id: await records.insert('payments', payment) });
+  const id = await records.insert('payments', payment);
+  await record(
+    records,
+    paymentEntry(`payment.${payment.kind}`, payment, quote)
+  );
+  return done({ id });
 }
 
 export async function cancelPayment(records, id, input) {
@@ -49,5 +55,15 @@ export async function cancelPayment(records, id, input) {
     );
   }
   await records.cancel('payments', id, parsed.data.reason);
+  const { quoteId } = await records.get('orders', payment.orderId);
+  await record(
+    records,
+    paymentEntry(
+      'payment.cancelled',
+      payment,
+      await records.get('quotes', quoteId),
+      { reason: parsed.data.reason }
+    )
+  );
   return done(null);
 }

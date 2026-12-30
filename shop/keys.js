@@ -10,7 +10,8 @@ const MINUTE = 60_000;
 
 const hashOf = (key) => createHash('sha256').update(key).digest('hex');
 
-export const keyStore = (keys) => ({
+/** `session` when it is part of a save. */
+export const keyStore = (keys, session) => ({
   /** Ends the old key and answers with the new one. Nothing can show it a second time. */
   async make(accountId) {
     const key = `shop_${randomBytes(32).toString('base64url')}`;
@@ -24,11 +25,14 @@ export const keyStore = (keys) => ({
         madeAt: new Date(),
         lastUsedAt: null,
       },
-      { upsert: true }
+      { upsert: true, session }
     );
     return key;
   },
-  end: async () => (await keys()).deleteOne({ _id: ONLY }),
+  /** True when there was one. */
+  end: async () =>
+    (await (await keys()).deleteOne({ _id: ONLY }, { session }))
+      .deletedCount === 1,
   /** Asked at every request, so a key that was switched off stops at once. */
   async accepts(key) {
     if (typeof key !== 'string' || !SHAPE.test(key)) return false;

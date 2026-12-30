@@ -61,6 +61,32 @@ const cancelledTogether = {
 const addedBy = { addedBy: oneOf('chat') };
 const hasReason = { $ne: ['$reason', null] };
 
+/** The parts of the shop the history can be narrowed to. */
+export const AREAS = [
+  'quotes',
+  'orders',
+  'prints',
+  'payments',
+  'filament',
+  'supplies',
+  'settings',
+];
+const ACTIONS = {
+  quote: 'added edited sent accepted declined undone deleted',
+  order: 'created stage cancelled reopened edited',
+  print: 'logged cancelled',
+  payment: 'received returned cancelled',
+  spool: 'added edited corrected archived restored',
+  supply: 'added edited bought used counted archived restored',
+  settings: 'changed',
+  key: 'made ended',
+  backup: 'restored',
+  history: 'began',
+};
+const actions = Object.entries(ACTIONS).flatMap(([about, done]) =>
+  done.split(' ').map((what) => `${about}.${what}`)
+);
+
 export const COLLECTIONS = {
   settings: {
     fields: {
@@ -294,6 +320,39 @@ export const COLLECTIONS = {
       { key: { requestKey: 1 }, unique: true },
     ],
   },
+  /** The history (Weeboo-3D-App spec 007). It describes what happened; the records above stay the source. */
+  events: {
+    fields: {
+      action: oneOf(...actions),
+      areas: { bsonType: 'array', minItems: 1, items: oneOf(...AREAS) },
+      records: list({
+        kind: oneOf('quotes', 'orders', 'prints', 'spools', 'supplies'),
+        id: whole(1),
+      }),
+      name: orNull(text),
+      amount: orNull(text),
+      day: orNull(day),
+      reason: orNull(text),
+      lines: list({
+        kind: oneOf('spools', 'supplies'),
+        id: whole(1),
+        name: text,
+        unit: oneOf('gram', 'piece', 'meter'),
+        change: whole(),
+        corrected: { bsonType: 'bool' },
+      }),
+      changes: list({ label: text, from: orNull(text), to: orNull(text) }),
+      earlier: { bsonType: 'bool' },
+      createdAt: time,
+    },
+    optional: addedBy,
+    can: [],
+    indexes: [
+      { key: { createdAt: -1, _id: -1 } },
+      { key: { areas: 1, createdAt: -1, _id: -1 } },
+      { key: { action: 1 } },
+    ],
+  },
 };
 
 const validatorOf = ({ fields, optional, rule }) => {
@@ -380,10 +439,11 @@ export function recordsIn(db, session) {
       const found = await db.collection(name).findOne({ _id: id }, { session });
       return found && fromStored(found);
     },
-    async find(name, filter = {}, sort = { _id: 1 }) {
+    /** Without a limit, all that match. */
+    async find(name, filter = {}, sort = { _id: 1 }, limit = 0) {
       const found = await db
         .collection(name)
-        .find(filter, { session, sort })
+        .find(filter, { session, sort, limit })
         .toArray();
       return found.map(fromStored);
     },

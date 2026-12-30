@@ -40,6 +40,8 @@ export function temporaryShop({ keyLimit = false } = {}) {
     t.app = createServer(around(shop));
     await new Promise((done) => t.app.listen(0, '127.0.0.1', done));
     await settled();
+    // Its history is started now, not in the middle of the first test.
+    await opened.shop.connect();
   });
   beforeEach(() => t.db.access.add(OWNER, 'Owner'));
   after(async () => {

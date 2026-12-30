@@ -1,5 +1,8 @@
 import { gzipSync } from 'node:zlib';
 import { checksumOf, makeFile, totalsOf } from '../backup/file.js';
+import { isEmpty } from '../backup/restore.js';
+import { startHistory } from '../earlier.js';
+import { prepare } from '../records.js';
 import { expect } from './expect.js';
 import { temporaryShop } from './http.js';
 import {
@@ -65,16 +68,19 @@ const everything = async () =>
     await Promise.all(
       [...KINDS, 'counters'].map(async (kind) => [
         kind,
-        (await t.all(kind)).sort((a, b) => (a._id < b._id ? -1 : 1)),
+        // A restore adds its own entry to the history, which is compared on its own below.
+        (await t.all(kind))
+          .filter(({ _id }) => _id !== 'events')
+          .sort((a, b) => (a._id < b._id ? -1 : 1)),
       ])
     )
   );
 async function empty() {
-  for (const kind of [...KINDS, 'counters', 'requests']) {
+  for (const kind of [...KINDS, 'events', 'counters', 'requests']) {
     await t.raw.collection(kind).deleteMany({});
   }
-  const { prepare } = await import('../records.js');
   await prepare(t.raw);
+  await startHistory(t.raw);
 }
 const download = async () => (await t.send('GET', '/backup/file')).body.data;
 const upload = (file, options) =>
@@ -82,6 +88,12 @@ const upload = (file, options) =>
     .send('POST', '/backup/restore', undefined, options)
     .set('Content-Type', 'application/gzip')
     .send(Buffer.isBuffer(file) ? file : gzipSync(JSON.stringify(file)));
+/** The same file from before there was a history (007). */
+const older = (file) => {
+  const { events: _, ...records } = structuredClone(file.records);
+  records.counters = records.counters.filter((c) => c._id !== 'events');
+  return { ...file, records, checksum: checksumOf(records) };
+};
 /** The same file as if the shop had made it with these records. */
 const remade = (file, change) => {
   const records = structuredClone(file.records);
@@ -93,7 +105,7 @@ describe('the backup file (FR-018)', () => {
   it('has every record, and nothing that belongs to the server', async () => {
     const s = await fill();
     const file = await download();
-    expect(Object.keys(file.records)).toEqual([...KINDS, 'counters']);
+    expect(Object.keys(file.records)).toEqual([...KINDS, 'events', 'counters']);
     expect(file.records.prints).toHaveLength(2);
     expect(JSON.stringify(file)).not.toContain('aaaaaaaaaaaaaaaaaaaaaaaa');
     expect(file.totals).toEqual({
@@ -263,4 +275,48 @@ it('keeps the mark of what Claude added, and older files without it still restor
   await empty();
   expect((await upload(file)).body.ok).toBe(true);
   expect(marks(await t.all('quotes'))).toEqual(['chat', undefined]);
+});
+
+describe('history in a backup (007 FR-013)', () => {
+  const actions = async () => (await t.all('events')).map((e) => e.action);
+  it("comes back as it was, plus the restore, and replaces the empty shop's own", async () => {
+    await fill();
+    const file = await download();
+    await empty();
+    data(await saveSettings(t.db, { shopName: 'New Mac' }));
+    data(await saveSettings(t.db, { shopName: 'Newer Mac' }));
+    expect((await upload(file)).status).toBe(200);
+    const now = JSON.parse(JSON.stringify(await t.all('events')));
+    expect(now.slice(0, -1)).toEqual(file.records.events);
+    expect(now.at(-1)).toMatchObject({
+      action: 'backup.restored',
+      _id: file.records.events.at(-1)._id + 1,
+    });
+  });
+  it('is filled in for a file from before it', async () => {
+    await fill();
+    const file = older(await download());
+    await empty();
+    const { status, body } = await upload(file);
+    expect([status, body.data?.totals]).toEqual([200, file.totals]);
+    const found = await actions();
+    expect(found.slice(-2)).toEqual(['history.began', 'backup.restored']);
+    expect(found.filter((a) => a === 'print.logged')).toHaveLength(2);
+    expect(found.filter((a) => a === 'settings.changed')).toHaveLength(0);
+  });
+  it('is checked like everything else', async () => {
+    await fill();
+    const file = await download();
+    await empty();
+    file.records.events[0].name = 'Something else';
+    expect((await upload(file)).status).toBe(400);
+    delete file.records.events;
+    expect((await upload(file)).status).toBe(400);
+  });
+  it('alone does not make a shop count as filled', async () => {
+    data(await saveSettings(t.db, { shopName: 'Only a name' }));
+    const { backup } = (await t.send('GET', '/settings')).body.data;
+    expect(backup.empty).toBe(true);
+    expect(await isEmpty(t.raw)).toBe(true);
+  });
 });

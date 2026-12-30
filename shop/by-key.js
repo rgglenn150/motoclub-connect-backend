@@ -78,7 +78,7 @@ export const KEY_SAVES = {
     logPrint(records, body, undefined, { addedBy: BY }),
   'POST /prints/:id/cancel': async (records, body, id) =>
     (await getPrint(records, id))?.addedBy === BY
-      ? cancelPrint(records, id, body)
+      ? cancelPrint(records, id, body, { addedBy: BY })
       : refuse('not_found', 'This print no longer exists.'),
 };
 

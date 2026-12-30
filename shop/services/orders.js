@@ -1,6 +1,8 @@
+import { changesOf, ORDER_DETAILS } from '../domain/changes.js';
 import { balanceOf, balanceOfKept, canMoveStage } from '../domain/orders.js';
 import { done, refuse } from '../result.js';
 import { check, orderDetailsSchema, stageSchema } from '../validation.js';
+import { orderEntry, record } from './history.js';
 import { getQuote } from './quotes.js';
 import { by, matcher } from './search.js';
 
@@ -117,17 +119,28 @@ export async function createOrder(records, quoteId) {
   if (quote.status !== 'accepted') {
     return refuse('not_allowed', 'Only an accepted quote can have an order.');
   }
-  const order = await orderOfQuote(records, quoteId);
-  return done({
-    id: order?.id ?? (await records.insert('orders', { quoteId })),
-  });
+  const existing = await orderOfQuote(records, quoteId);
+  if (existing) return done({ id: existing.id });
+  const id = await records.insert('orders', { quoteId });
+  await record(records, orderEntry('order.created', id, quote.title));
+  return done({ id });
+}
+
+async function recordChange(records, action, order, now) {
+  const changes = changesOf(order, { ...order, ...now }, ORDER_DETAILS);
+  if (changes.length === 0) return;
+  const { title } = await records.get('quotes', order.quoteId);
+  await record(records, orderEntry(action, order.id, title, { changes }));
 }
 
 export async function editOrder(records, id, input) {
   const parsed = check(orderDetailsSchema, input);
   if (!parsed.ok) return parsed;
-  const found = await records.update('orders', id, parsed.data);
-  return found ? done(null) : missing();
+  const order = await records.get('orders', id);
+  if (!order) return missing();
+  await records.update('orders', id, parsed.data);
+  await recordChange(records, 'order.edited', order, parsed.data);
+  return done(null);
 }
 
 export async function setOrderStage(records, id, input) {
@@ -141,5 +154,12 @@ export async function setOrderStage(records, id, input) {
     return refuse('not_allowed', 'This order is cancelled. Reopen it first.');
   }
   await records.update('orders', id, { stage });
+  const action =
+    stage === 'cancelled'
+      ? 'order.cancelled'
+      : order.stage === 'cancelled'
+        ? 'order.reopened'
+        : 'order.stage';
+  await recordChange(records, action, order, { stage });
   return done(null);
 }

@@ -11,6 +11,7 @@ import {
   orderOfQuote,
   totalOwed,
 } from './services/orders.js';
+import { listHistory } from './services/history.js';
 import { getPrint, listPrints } from './services/prints.js';
 import { getQuote, listQuotes } from './services/quotes.js';
 import { getSettings, shopToday } from './services/settings.js';
@@ -195,6 +196,11 @@ export async function order(records, id) {
     ...(await choices(records, found.quote, { keepArchivedSpools: false })),
   };
 }
+
+export const history = async (records, _id, { area, before }) => ({
+  ...(await listHistory(records, { area, before })),
+  timeZone: (await getSettings(records)).timeZone,
+});
 
 export const prints = async (records, _id, { failed }) => ({
   prints: await listPrints(records, { failedOnly: failed }),
