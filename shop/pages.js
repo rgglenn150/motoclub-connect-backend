@@ -12,6 +12,7 @@ import {
   totalOwed,
 } from './services/orders.js';
 import { listHistory } from './services/history.js';
+import * as reports from './services/reports.js';
 import { getPrint, listPrints } from './services/prints.js';
 import { getQuote, listQuotes } from './services/quotes.js';
 import { getSettings, shopToday } from './services/settings.js';
@@ -201,6 +202,16 @@ export const history = async (records, _id, { area, before }) => ({
   ...(await listHistory(records, { area, before })),
   timeZone: (await getSettings(records)).timeZone,
 });
+
+const reportPage =
+  (report) =>
+  (records, _id, { month }) =>
+    report(records, { month });
+export const overviewReport = reportPage(reports.overview);
+export const expensesReport = reportPage(reports.expenses);
+export const filamentReport = reportPage(reports.filament);
+export const printsReport = reportPage(reports.prints);
+export const ordersReport = reportPage(reports.orders);
 
 export const prints = async (records, _id, { failed }) => ({
   prints: await listPrints(records, { failedOnly: failed }),

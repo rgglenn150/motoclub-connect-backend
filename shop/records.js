@@ -1,3 +1,4 @@
+import { EXPENSE_KINDS } from './domain/expenses.js';
 import { ORDER_STAGES } from './domain/orders.js';
 import { QUOTE_STATUSES } from './domain/quote-status.js';
 
@@ -69,6 +70,7 @@ export const AREAS = [
   'payments',
   'filament',
   'supplies',
+  'expenses',
   'settings',
 ];
 const ACTIONS = {
@@ -78,6 +80,7 @@ const ACTIONS = {
   payment: 'received returned cancelled',
   spool: 'added edited corrected archived restored',
   supply: 'added edited bought used counted archived restored',
+  expense: 'added cancelled',
   settings: 'changed',
   key: 'made ended',
   backup: 'restored',
@@ -197,6 +200,8 @@ export const COLLECTIONS = {
         default: { $gt: ['$change', 0] },
       },
     },
+    // Of what was bought or used by hand, since the reports (spec 009)
+    optional: { currencySymbol: text },
     defaults: {
       reason: null,
       packs: null,
@@ -320,6 +325,21 @@ export const COLLECTIONS = {
       { key: { requestKey: 1 }, unique: true },
     ],
   },
+  /** What the owner spent apart from supplies bought (Weeboo-3D-App spec 009). */
+  expenses: {
+    fields: {
+      spentOn: day,
+      kind: oneOf(...Object.keys(EXPENSE_KINDS)),
+      amount: whole(1),
+      currencySymbol: text,
+      note: orNull(text),
+      ...cancelled,
+      createdAt: time,
+    },
+    rule: cancelledTogether,
+    defaults: { cancelledAt: null, cancelReason: null },
+    can: ['cancel'],
+  },
   /** The history (Weeboo-3D-App spec 007). It describes what happened; the records above stay the source. */
   events: {
     fields: {
@@ -425,7 +445,7 @@ const fromStored = ({ _id, ...fields }) => ({ id: _id, ...fields });
 /**
  * The only way the shop reads or changes its records, always inside one transaction.
  * MongoDB can't protect old records itself, so what `can` doesn't allow has no function here:
- * movements are only added, and prints and payments are only cancelled, once (constitution VII).
+ * movements are only added, and prints, payments and expenses are only cancelled, once (constitution VII).
  */
 export function recordsIn(db, session) {
   const allow = (action, name) => {
@@ -439,11 +459,16 @@ export function recordsIn(db, session) {
       const found = await db.collection(name).findOne({ _id: id }, { session });
       return found && fromStored(found);
     },
-    /** Without a limit, all that match. */
-    async find(name, filter = {}, sort = { _id: 1 }, limit = 0) {
+    /** Without a limit, all that match. `only` names the fields to read, for reading many at once. */
+    async find(name, filter = {}, sort = { _id: 1 }, limit = 0, only = []) {
       const found = await db
         .collection(name)
-        .find(filter, { session, sort, limit })
+        .find(filter, {
+          session,
+          sort,
+          limit,
+          projection: Object.fromEntries(only.map((field) => [field, 1])),
+        })
         .toArray();
       return found.map(fromStored);
     },

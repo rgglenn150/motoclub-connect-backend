@@ -11,6 +11,9 @@ export const VERSION = 1;
 /** `counters` holds the highest number used, so deleted numbers stay used after a restore. */
 export const KINDS = [...Object.keys(COLLECTIONS), 'counters'];
 
+/** Kinds that files from before them don't have: the history (007) and expenses (009). */
+export const ADDED_LATER = ['events', 'expenses'];
+
 export async function readAll(db, session) {
   const records = {};
   for (const kind of KINDS) {
@@ -47,10 +50,10 @@ export function totalsOf(records) {
     return sums;
   };
   return {
-    // Without the history, so the totals of older files stay the same.
+    // Without what was added later, so the totals of older files stay the same. The checksum has it.
     counts: Object.fromEntries(
       Object.keys(COLLECTIONS)
-        .filter((kind) => kind !== 'events')
+        .filter((kind) => !ADDED_LATER.includes(kind))
         .map((kind) => [kind, records[kind].length])
     ),
     quotePrices: add(quotes, (q) => q.finalPrice),

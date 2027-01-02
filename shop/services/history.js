@@ -1,3 +1,4 @@
+import { EXPENSE_KINDS } from '../domain/expenses.js';
 import { orderNumber, quoteNumber } from '../domain/dates.js';
 import { spoolLabel } from '../domain/stock.js';
 import { formatMoney } from '../domain/units.js';
@@ -130,6 +131,16 @@ export const paymentEntry = (action, payment, quote, more) =>
     day: payment.paidOn,
     ...more,
   });
+
+/** Its note isn't copied: it may name someone. */
+export const expenseEntry = (action, expense, more) => ({
+  action,
+  areas: ['expenses'],
+  name: EXPENSE_KINDS[expense.kind].label,
+  amount: formatMoney(expense.amount, expense.currencySymbol),
+  day: expense.spentOn,
+  ...more,
+});
 
 /* Reading */
 

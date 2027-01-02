@@ -11,6 +11,7 @@ import {
   spoolDetailsSchema,
 } from '../validation.js';
 import { changesOf, SPOOL_DETAILS } from '../domain/changes.js';
+import { addBought } from './expenses.js';
 import { record, spoolEntry, spoolLine } from './history.js';
 import { by, fold } from './search.js';
 import { getSettings } from './settings.js';
@@ -46,10 +47,10 @@ export async function getSpool(records, id) {
   return { ...spool, history, gramsLeft };
 }
 
-export async function addSpool(records, input) {
+export async function addSpool(records, input, today) {
   const parsed = check(newSpoolSchema, input);
   if (!parsed.ok) return parsed;
-  const { gramsLeft: given, ...details } = parsed.data;
+  const { gramsLeft: given, expense, ...details } = parsed.data;
   const opening = given ?? details.netWeight;
   const problem = checkOpening(opening, details.netWeight);
   if (problem) return invalid({ gramsLeft: problem });
@@ -64,6 +65,7 @@ export async function addSpool(records, input) {
     ...entry,
     lines: [spoolLine(id, entry.name, opening)],
   });
+  await addBought(records, 'filament', entry.name, expense, today);
   return done({ id });
 }
 

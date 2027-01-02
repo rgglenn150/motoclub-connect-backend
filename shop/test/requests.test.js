@@ -135,6 +135,10 @@ describe('what is wrong with a request', () => {
     ['PUT', '/prints/1', {}, 404, 'not_found'],
     ['DELETE', '/payments/1', undefined, 404, 'not_found'],
     ['PATCH', '/payments/1', {}, 404, 'not_found'],
+    ['DELETE', '/expenses/1', undefined, 404, 'not_found'],
+    ['PUT', '/expenses/1', {}, 404, 'not_found'],
+    ['POST', '/expenses', undefined, 400, 'invalid'],
+    ['POST', '/expenses/99/cancel', { reason: 'x' }, 404, 'not_found'],
   ])('answers', async (method, path, body, status, error) => {
     const found = await t.send(method, path, body);
     expect([found.status, found.body.error]).toEqual([status, error]);

@@ -121,7 +121,7 @@ describe('buying, using, correcting', () => {
       s.history.map((h) => [h.kind, h.change, h.reason, h.packPrice])
     ).toEqual([
       ['correction', -400, 'counted', null],
-      ['used', -1_000, 'test prints', null],
+      ['used', -1_000, 'test prints', 16_000],
       ['purchase', 20_000, null, 16_000],
       ['opening', 6_400, null, null],
     ]);

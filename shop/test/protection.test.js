@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { COLLECTIONS } from '../records.js';
 import { expect, each } from './expect.js';
 import {
+  addExpense,
   cancelPrint,
   data,
   getPrint,
@@ -13,7 +14,13 @@ import {
 
 const t = temporaryDb();
 const TODAY = '2026-12-27';
-const PROTECTED = ['prints', 'payments', 'stock_movements', 'supply_movements'];
+const PROTECTED = [
+  'prints',
+  'payments',
+  'expenses',
+  'stock_movements',
+  'supply_movements',
+];
 
 async function withRecords() {
   const s = await sampleOrder(t.db);
@@ -32,6 +39,8 @@ async function withRecords() {
       TODAY
     )
   ).id;
+  const spent = { spentOn: TODAY, kind: 'tools', amount: 100, note: null };
+  data(await addExpense(t.db, spent, TODAY));
   return { ...s, print, payment };
 }
 const everything = async () =>
@@ -40,9 +49,10 @@ const everything = async () =>
   );
 const attempt = (work) => t.db.read(work);
 
-describe('prints, payments and stock history (FR-013)', () => {
-  it('can only be added to; prints and payments can also be cancelled', () => {
+describe('prints, payments, expenses and stock history (FR-013)', () => {
+  it('can only be added to; prints, payments and expenses can also be cancelled', () => {
     expect(PROTECTED.map((name) => COLLECTIONS[name].can)).toEqual([
+      ['cancel'],
       ['cancel'],
       ['cancel'],
       [],
@@ -115,6 +125,10 @@ describe('the database itself', () => {
     ['prints', { requestKey: 'new', cancelledAt: new Date() }],
     ['prints', {}], // the same form twice
     ['payments', { requestKey: 'new', amount: 0 }],
+    ['expenses', { amount: 0 }],
+    ['expenses', { kind: 'rent' }],
+    ['expenses', { cancelReason: 'x' }],
+    ['expenses', { spentOn: 'today' }],
   ])('refuses a wrong record in', async (name, changes) => {
     await withRecords();
     await assert.rejects(add(name, changes), {
@@ -126,6 +140,7 @@ describe('the database itself', () => {
     await add('spools', {})();
     await add('prints', { requestKey: 'new' })();
     await add('payments', { requestKey: 'new' })();
+    await add('expenses', {})();
     await add('stock_movements', { kind: 'correction', reason: 'x' })();
   });
 });

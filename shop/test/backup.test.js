@@ -6,6 +6,7 @@ import { prepare } from '../records.js';
 import { expect } from './expect.js';
 import { temporaryShop } from './http.js';
 import {
+  addExpense,
   addSpool,
   cancelPayment,
   cancelPrint,
@@ -33,6 +34,7 @@ const KINDS = [
   'orders',
   'prints',
   'payments',
+  'expenses',
 ];
 
 /** Every kind of record, with a cancelled print and payment, and a deleted quote. */
@@ -60,6 +62,8 @@ async function fill() {
   data(await cancelPayment(t.db, wrong, { reason: 'mistake' }));
   const extra = data(await saveQuote(t.db, sampleQuote(s.spool))).id;
   data(await deleteQuote(t.db, extra));
+  const spent = { spentOn: TODAY, kind: 'tools', amount: 4_500, note: null };
+  data(await addExpense(t.db, spent, TODAY));
   data(await saveSettings(t.db, { shopName: 'Sample Shop' }));
   return { ...s, extra };
 }
@@ -88,10 +92,11 @@ const upload = (file, options) =>
     .send('POST', '/backup/restore', undefined, options)
     .set('Content-Type', 'application/gzip')
     .send(Buffer.isBuffer(file) ? file : gzipSync(JSON.stringify(file)));
-/** The same file from before there was a history (007). */
-const older = (file) => {
-  const { events: _, ...records } = structuredClone(file.records);
-  records.counters = records.counters.filter((c) => c._id !== 'events');
+/** The same file from before some kinds of records existed: expenses (009), history (007). */
+const older = (file, missing = ['events', 'expenses']) => {
+  const records = structuredClone(file.records);
+  for (const kind of missing) delete records[kind];
+  records.counters = records.counters.filter((c) => !missing.includes(c._id));
   return { ...file, records, checksum: checksumOf(records) };
 };
 /** The same file as if the shop had made it with these records. */
@@ -318,5 +323,34 @@ describe('history in a backup (007 FR-013)', () => {
     const { backup } = (await t.send('GET', '/settings')).body.data;
     expect(backup.empty).toBe(true);
     expect(await isEmpty(t.raw)).toBe(true);
+  });
+});
+
+describe('expenses in a backup (009 FR-013)', () => {
+  it('come back, and a file from before them restores without', async () => {
+    await fill();
+    const file = await download();
+    for (const [sent, expenses] of [
+      [file, 1],
+      [older(file, ['expenses']), 0],
+      [older(file), 0],
+    ]) {
+      await empty();
+      const { status, body } = await upload(sent);
+      expect([status, body.data?.totals]).toEqual([200, file.totals]);
+      expect(await t.all('expenses')).toHaveLength(expenses);
+    }
+  });
+  it('are checked like everything else, and make a shop count as filled', async () => {
+    await fill();
+    const file = await download();
+    await empty();
+    file.records.expenses[0].amount += 1;
+    expect((await upload(file)).status).toBe(400);
+    delete file.records.expenses;
+    expect((await upload(file)).status).toBe(400);
+    const spent = { spentOn: TODAY, kind: 'tools', amount: 1, note: null };
+    data(await addExpense(t.db, spent, TODAY));
+    expect(await isEmpty(t.raw)).toBe(false);
   });
 });

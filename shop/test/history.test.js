@@ -170,6 +170,18 @@ describe('every save there is', () => {
         { reason: 'mistake' },
         'payment.cancelled',
       ],
+      [
+        'POST /expenses',
+        0,
+        { spentOn: day, kind: 'tools', amount: 5_000, note: 'Private note' },
+        'expense.added',
+      ],
+      [
+        'POST /expenses/:id/cancel',
+        1,
+        { reason: 'mistake' },
+        'expense.cancelled',
+      ],
       ['POST /quotes', 0, quote(), 'quote.added'],
       ['DELETE /quotes/:id', 2, {}, 'quote.deleted'],
     ];
