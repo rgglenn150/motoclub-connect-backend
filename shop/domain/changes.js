@@ -86,7 +86,8 @@ export const QUOTE_DETAILS = [
   ['notes', 'Notes', NOT_SHOWN],
 ];
 
-const STAGES = {
+/** Also how the reports find the day an order was delivered or cancelled. */
+export const STAGES = {
   todo: 'To do',
   ready: 'Ready',
   delivered: 'Delivered',

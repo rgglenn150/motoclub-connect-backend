@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isCalendarDate } from './domain/dates.js';
+import { EXPENSE_KINDS } from './domain/expenses.js';
 import { ORDER_STAGES } from './domain/orders.js';
 import { QUOTE_STATUSES } from './domain/quote-status.js';
 import { invalid } from './result.js';
@@ -67,7 +68,13 @@ export const spoolDetailsSchema = z.object({
   netWeight: whole(1, MAX_WEIGHT, 'Enter more than 0 g'),
 });
 
+/** "I just bought this": its price is added as an expense too. */
+const expense = z
+  .strictObject({ amount: whole(1, MAX_MONEY, 'Enter more than 0') })
+  .nullish();
+
 export const newSpoolSchema = spoolDetailsSchema.extend({
+  expense,
   gramsLeft: whole(0, MAX_WEIGHT).nullish(),
 });
 
@@ -101,6 +108,7 @@ export const supplyDetailsSchema = z.strictObject({
 });
 
 export const newSupplySchema = supplyDetailsSchema.extend({
+  expense,
   unit: z.enum(['piece', 'meter']),
   amountLeft: amount(0).nullish(),
 });
@@ -234,6 +242,13 @@ export const paymentSchema = z.object({
   amount: whole(1, MAX_MONEY, 'Enter more than 0'),
   paidOn: day,
   method: optionalText(40),
+});
+
+export const expenseSchema = z.object({
+  spentOn: day,
+  kind: z.enum(Object.keys(EXPENSE_KINDS), { error: 'Pick what it was for' }),
+  amount: whole(1, MAX_MONEY, 'Enter more than 0'),
+  note: optionalText(200),
 });
 
 export function check(schema, input) {

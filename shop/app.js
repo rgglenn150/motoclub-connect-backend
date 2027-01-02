@@ -7,6 +7,7 @@ import { isUnavailable, openDatabase } from './db.js';
 import { checkKey, KEY_PAGES, KEY_SAVES, limitWrongKeys } from './by-key.js';
 import * as pages from './pages.js';
 import { done, invalid, refuse, send, unavailable } from './result.js';
+import * as expenses from './services/expenses.js';
 import * as orders from './services/orders.js';
 import * as payments from './services/payments.js';
 import * as prints from './services/prints.js';
@@ -33,6 +34,11 @@ export const PAGES = {
   '/prints': pages.prints,
   '/prints/:id': pages.print,
   '/history': pages.history,
+  '/reports': pages.overviewReport,
+  '/reports/expenses': pages.expensesReport,
+  '/reports/filament': pages.filamentReport,
+  '/reports/prints': pages.printsReport,
+  '/reports/orders': pages.ordersReport,
 };
 
 /** Each gets the records and what was sent, and for one record its number in between. */
@@ -57,12 +63,12 @@ export const SAVES = {
   'POST /quotes/:id/status': (records, body, id) =>
     quotes.setQuoteStatus(records, id, body?.status),
   'POST /quotes/:id/undo': forOne(quotes.undoQuoteDecision),
-  'POST /filament': spools.addSpool,
+  'POST /filament': (records, body) => spools.addSpool(records, body),
   'PUT /filament/:id': forOne(spools.editSpool),
   'POST /filament/:id/correct': forOne(spools.correctSpool),
   'POST /filament/:id/archive': forOne(spools.archiveSpool),
   'POST /filament/:id/restore': forOne(spools.restoreSpool),
-  'POST /supplies': supplies.addSupply,
+  'POST /supplies': (records, body) => supplies.addSupply(records, body),
   'PUT /supplies/:id': forOne(supplies.editSupply),
   'POST /supplies/:id/buy': forOne(supplies.buySupply),
   'POST /supplies/:id/use': forOne(supplies.recordUse),
@@ -77,6 +83,8 @@ export const SAVES = {
   'POST /prints/:id/cancel': forOne(prints.cancelPrint),
   'POST /payments': (records, body) => payments.recordPayment(records, body),
   'POST /payments/:id/cancel': forOne(payments.cancelPayment),
+  'POST /expenses': (records, body) => expenses.addExpense(records, body),
+  'POST /expenses/:id/cancel': forOne(expenses.cancelExpense),
 };
 
 const NO_KEY = 'This save has no key, so it was refused.';
@@ -102,6 +110,7 @@ const searchIn = ({
   failed,
   area,
   before,
+  month,
 }) => ({
   search: typeof search === 'string' ? search.slice(0, 120) : '',
   status,
@@ -110,6 +119,7 @@ const searchIn = ({
   low: low === '1',
   failed: failed === '1',
   area,
+  month,
   before: numberIn({ id: before }) ?? null,
 });
 

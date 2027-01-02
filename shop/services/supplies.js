@@ -16,6 +16,7 @@ import {
   supplyPurchaseSchema,
   supplyUseSchema,
 } from '../validation.js';
+import { addBought } from './expenses.js';
 import { boughtEntry, record, supplyEntry, supplyLine } from './history.js';
 import { by, fold, matcher } from './search.js';
 import { getSettings } from './settings.js';
@@ -68,10 +69,10 @@ export async function getSupply(records, id) {
   return { ...supply, history, amountLeft };
 }
 
-export async function addSupply(records, input) {
+export async function addSupply(records, input, today) {
   const parsed = check(newSupplySchema, input);
   if (!parsed.ok) return parsed;
-  const { amountLeft, ...details } = parsed.data;
+  const { amountLeft, expense, ...details } = parsed.data;
   const first = amountLeft ?? details.packSize;
   const wrong = wrongAmounts(details.unit, {
     packSize: details.packSize,
@@ -95,6 +96,7 @@ export async function addSupply(records, input) {
       { lines: [supplyLine(id, details, first)] }
     )
   );
+  await addBought(records, 'supplies', details.name, expense, today);
   return done({ id });
 }
 
@@ -131,14 +133,15 @@ export const buySupply = (records, id, input) =>
     const { packs, packSize, packPrice } = bought;
     const wrong = wrongAmounts(supply.unit, { packSize });
     if (wrong) return wrong;
+    const { currencySymbol } = await getSettings(records);
     await records.insert('supply_movements', {
       supplyId: id,
       kind: 'purchase',
       change: purchaseChange(packs, packSize),
       ...bought,
+      currencySymbol,
     });
     await records.update('supplies', id, { packSize, packPrice });
-    const { currencySymbol } = await getSettings(records);
     await record(
       records,
       boughtEntry(
@@ -172,6 +175,10 @@ export const recordUse = (records, id, input) =>
       kind: 'used',
       change: use.change,
       reason,
+      // Copied, as prints do, so the reports know what it cost
+      packSize: supply.packSize,
+      packPrice: supply.packPrice,
+      currencySymbol: (await getSettings(records)).currencySymbol,
     });
     await record(
       records,

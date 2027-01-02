@@ -3,6 +3,7 @@ import { openDatabase } from '../db.js';
 import { startHistory } from '../earlier.js';
 import { prepare } from '../records.js';
 import * as customers from '../services/customers.js';
+import * as expenses from '../services/expenses.js';
 import * as orders from '../services/orders.js';
 import * as payments from '../services/payments.js';
 import * as prints from '../services/prints.js';
@@ -102,6 +103,8 @@ export const logPrint = saving(prints.logPrint);
 export const cancelPrint = saving(prints.cancelPrint);
 export const recordPayment = saving(payments.recordPayment);
 export const cancelPayment = saving(payments.cancelPayment);
+export const addExpense = saving(expenses.addExpense);
+export const cancelExpense = saving(expenses.cancelExpense);
 
 export const sampleSpool = {
   material: 'PLA Basic',

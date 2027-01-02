@@ -10,6 +10,13 @@ const files = process.env.SHOP_EXAMPLES?.split(',') ?? [
   'shop/test/examples.json',
 ];
 
+/** Supplies used by hand keep their pack price since the reports (009). The Mac version didn't. */
+const isNewer = (got, wanted, key) =>
+  ['packSize', 'packPrice'].includes(key) &&
+  wanted[key] === null &&
+  got.kind === 'used' &&
+  got.printId === null;
+
 /** Each place where `got` isn't what the Mac version answered. Pages may hold more here than there. */
 function differences(got, wanted, place = 'answer') {
   if (wanted === 'a time') {
@@ -26,9 +33,9 @@ function differences(got, wanted, place = 'answer') {
   if (Array.isArray(wanted) && got.length !== wanted.length) {
     return [`${place}: ${got.length} items, the Mac has ${wanted.length}`];
   }
-  return Object.keys(wanted).flatMap((key) =>
-    differences(got[key], wanted[key], `${place}.${key}`)
-  );
+  return Object.keys(wanted)
+    .filter((key) => !isNewer(got, wanted, key))
+    .flatMap((key) => differences(got[key], wanted[key], `${place}.${key}`));
 }
 
 for (const file of files) {

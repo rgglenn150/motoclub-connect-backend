@@ -24,7 +24,7 @@ const answers = async (options) => {
 };
 const unchanged = async () => [await t.all('spools'), await t.all('requests')];
 
-it('covers every request there is', () => expect(requests.length).toBe(45));
+it('covers every request there is', () => expect(requests.length).toBe(52));
 
 it('refuses every request without a sign-in (FR-002)', async () => {
   for (const [method, path] of requests) {

@@ -5,6 +5,7 @@ import { COLLECTIONS, recordsIn } from '../records.js';
 import { done, refuse } from '../result.js';
 import { record } from '../services/history.js';
 import {
+  ADDED_LATER,
   checksumOf,
   FORMAT,
   KINDS,
@@ -54,11 +55,12 @@ export async function openFile(packed) {
     return no('This backup was made by another version of the shop.');
   }
   const { records } = file;
-  // Files from before the history don't have it. Everything else in them is complete.
-  const kinds =
-    isObject(records) && !Object.hasOwn(records, 'events')
-      ? KINDS.filter((kind) => kind !== 'events')
-      : KINDS;
+  // Older files don't have what was added later. Everything else in them is complete.
+  const kinds = KINDS.filter(
+    (kind) =>
+      !ADDED_LATER.includes(kind) ||
+      (isObject(records) && Object.hasOwn(records, kind))
+  );
   const complete =
     isObject(records) &&
     isDeepStrictEqual(Object.keys(records).sort(), [...kinds].sort()) &&
@@ -80,7 +82,7 @@ export async function openFile(packed) {
   ) {
     return no('This backup was changed or damaged after it was made.');
   }
-  return done({ ...file, records: { events: [], ...records } });
+  return done({ ...file, records: { events: [], expenses: [], ...records } });
 }
 
 /** Settings always exist, and changing one leaves an entry in the history, so they don't count. */
